@@ -3374,15 +3374,13 @@ export default function PainelLavaJato({
               <ExternalLink size={12} className="opacity-80" />
             </button>
 
-            {/* IDENTIFICAÇÃO FIREBASE AUTH (UID ÚNICO) */}
-            {usuarioAuth && (
+            {/* IDENTIFICAÇÃO DO OPERADOR LOGADO */}
+            {usuarioAuth && !String(usuarioAuth.uid || '').startsWith('otp-') && (
               <div
                 className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 text-[11px] text-slate-300"
-                title={`UID Firebase: ${usuarioAuth.uid}`}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
                 <span className="max-w-[140px] truncate font-medium">{usuarioAuth.email || usuarioAuth.nome}</span>
-                <span className="text-[9px] font-mono text-cyan-400">#{usuarioAuth.uid.slice(0, 6)}</span>
               </div>
             )}
 

@@ -228,6 +228,7 @@
         "unidadeNome": { "type": "string", "maxLength": 150 },
         "unidadesPermitidas": { "type": "array" },
         "ativo": { "type": "boolean" },
+        "statusAprovacao": { "type": "string", "enum": ["pendente", "aprovado", "bloqueado"] },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },

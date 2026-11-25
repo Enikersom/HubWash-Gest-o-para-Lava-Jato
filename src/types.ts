@@ -27,6 +27,7 @@ export interface UsuarioSistema {
   unidadeNome: string;
   unidadesPermitidas: string[];
   ativo: boolean;
+  statusAprovacao?: 'pendente' | 'aprovado' | 'bloqueado';
   createdAt?: string;
   updatedAt?: string;
 }

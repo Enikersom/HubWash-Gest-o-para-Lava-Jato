@@ -230,14 +230,14 @@ export default function App() {
   const unidadeSlug = rotasUrl.unidadeSlug;
   const rotaSlug = rotasUrl.rotaSlug;
 
-  // Lê sessão salva do operador somente se possuir UID válido do Firebase Auth
+  // Lê sessão salva do operador (OTP Admin Geral / Lava-Jato)
   const sessaoOperadorSalva = (() => {
     try {
       if (typeof window !== 'undefined') {
         const salvo = localStorage.getItem('hubwash_operador_sessao');
         if (salvo) {
           const parsed = JSON.parse(salvo);
-          if (parsed && parsed.uid && (parsed.role === 'lavajato' || parsed.role === 'master')) {
+          if (parsed && (parsed.role === 'lavajato' || parsed.role === 'master')) {
             return parsed;
           }
         }
@@ -249,7 +249,7 @@ export default function App() {
   const [usuarioAuth, setUsuarioAuth] = useState<UsuarioSistema | null>(() => {
     if (!sessaoOperadorSalva) return null;
     return {
-      uid: sessaoOperadorSalva.uid,
+      uid: sessaoOperadorSalva.uid || `otp-${sessaoOperadorSalva.unidadeId || 'master'}`,
       email: sessaoOperadorSalva.email || '',
       nome: sessaoOperadorSalva.nome || 'Operador',
       role: sessaoOperadorSalva.role,
@@ -273,7 +273,7 @@ export default function App() {
   const [autenticado, setAutenticado] = useState<boolean>(() => {
     if (isRotaCadastro || isRotaLogin || unidadeSlug) return true;
     if (isRotaPainelDireto) return true;
-    return Boolean(sessaoOperadorSalva && auth.currentUser);
+    return Boolean(sessaoOperadorSalva);
   });
   
   const [telaAtual, setTelaAtual] = useState<'lavajato' | 'master' | 'cliente'>(() => {
@@ -302,39 +302,29 @@ export default function App() {
     }
   });
 
-  // Sincronização contínua com o estado oficial do Firebase Authentication
+  // Monitora se a unidade logada via OTP foi bloqueada em tempo real pelo Admin Geral
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      const rotas = extrairRotasUrl();
-      const rotaPublicaCliente = rotas.isRotaCadastro || rotas.isRotaLogin || Boolean(rotas.unidadeSlug);
+    if (!autenticado || telaAtual !== 'lavajato' || !db || !usuarioAuth || usuarioAuth.role === 'master') return;
+    const unidadeIdAtiva = usuarioAuth.unidadeId;
+    if (!unidadeIdAtiva || unidadeIdAtiva === 'master') return;
 
-      if (!fbUser) {
-        setUsuarioAuth(null);
-        try {
-          localStorage.removeItem('hubwash_operador_sessao');
-        } catch {}
-        if (!rotaPublicaCliente && !rotas.isRotaPainelDireto) {
-          setAutenticado(false);
-        }
-        return;
-      }
-
-      try {
-        const snap = await getDoc(doc(db, 'usuarios', fbUser.uid));
-        if (snap.exists()) {
-          const dados = snap.data() as UsuarioSistema;
-          if (dados.ativo === false && !rotaPublicaCliente) {
-            setAutenticado(false);
+    try {
+      const unsubUnidade = onSnapshot(
+        doc(db, 'unidades', unidadeIdAtiva),
+        (snap: any) => {
+          if (snap.exists() && snap.data()?.statusPlano === 'bloqueado') {
+            try {
+              localStorage.removeItem('hubwash_operador_sessao');
+            } catch {}
             setUsuarioAuth(null);
-            return;
+            setAutenticado(false);
           }
-          setUsuarioAuth({ ...dados, uid: fbUser.uid });
-        }
-      } catch {}
-    });
-
-    return () => unsub();
-  }, []);
+        },
+        () => {}
+      );
+      return () => unsubUnidade();
+    } catch {}
+  }, [autenticado, telaAtual, usuarioAuth?.unidadeId, usuarioAuth?.role]);
 
   // Efeito de sincronização de rota para suportar links dinâmicos e navegação
   useEffect(() => {
