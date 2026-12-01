@@ -285,6 +285,7 @@ export default function App() {
 
   const [unidadeSelecionada, setUnidadeSelecionada] = useState<string>(() => {
     if (unidadeSlug) return resolverNomeUnidade(unidadeSlug);
+    if (isRotaLogin) return '';
     if (sessaoOperadorSalva && sessaoOperadorSalva.unidadeNome) return sessaoOperadorSalva.unidadeNome;
     return 'Pit Stop Lava Jato';
   });
@@ -355,6 +356,8 @@ export default function App() {
       setTelaClienteInicial('login');
       if (rotas.unidadeSlug) {
         setUnidadeSelecionada(resolverNomeUnidade(rotas.unidadeSlug));
+      } else {
+        setUnidadeSelecionada('');
       }
       return;
     }
@@ -432,7 +435,7 @@ export default function App() {
             if (role === 'master') {
               setTelaAtual('master');
             } else if (role === 'cliente') {
-              if (unidadeNome) setUnidadeSelecionada(unidadeNome);
+              setUnidadeSelecionada(unidadeNome || '');
               if (telaCliente) setTelaClienteInicial(telaCliente);
               setTelaAtual('cliente');
             } else {
@@ -449,8 +452,7 @@ export default function App() {
 
   // TELA: APLICATIVO DO CLIENTE (PWA)
   if (telaAtual === 'cliente') {
-    // Verificação explícita do estado inicial do telaClienteInicial
-    const viewClienteAtiva: 'login' | 'cadastro' = telaClienteInicial === 'login' ? 'login' : 'cadastro';
+    const viewClienteAtiva: 'login' | 'cadastro' | 'home' = telaClienteInicial;
 
     return (
       <ErrorBoundary>
@@ -460,6 +462,9 @@ export default function App() {
             unidadeNome={unidadeSelecionada}
             telaInicial={viewClienteAtiva}
             onVoltarLogin={() => {
+              try {
+                localStorage.removeItem('hubwash_cliente_sessao');
+              } catch {}
               setAutenticado(false);
             }}
           />

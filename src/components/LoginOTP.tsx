@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { LogIn, ShieldCheck, KeyRound, Lock } from 'lucide-react';
 import { buscarUnidadesServidor } from '../services/apiSync';
-import { db, collection, doc, onSnapshot, getDocs } from '../firebase';
+import { db, collection, doc, onSnapshot, getDocs, query, where } from '../firebase';
 import { UsuarioSistema } from '../types';
 
 interface LoginOTPProps {
@@ -208,7 +208,7 @@ export default function LoginOTP({ onSuccess }: LoginOTPProps) {
         return;
       }
 
-      // 2. Verifica unidades já carregadas e consulta Firestore caso necessário
+      // 2. Verifica unidades (Lava-Jatos) já carregadas e consulta Firestore caso necessário
       let listaUnidades = unidadesCadastradas;
       let unidadeEncontrada = listaUnidades.find(
         (u) => String(u?.senhaProvisoria || '').trim() === codigo
@@ -234,54 +234,155 @@ export default function LoginOTP({ onSuccess }: LoginOTPProps) {
         } catch {}
       }
 
-      if (!unidadeEncontrada) {
-        setMessage({
-          text: 'Código OTP inválido! Verifique o código com o Administrador Geral e tente novamente.',
-          type: 'error'
-        });
-        limparCamposOtp();
+      if (unidadeEncontrada) {
+        // Verifica se a unidade foi bloqueada pelo Admin Geral
+        if (unidadeEncontrada.statusPlano === 'bloqueado') {
+          setMessage({
+            text: `Acesso bloqueado para "${unidadeEncontrada.nomeFantasia}". Solicite a liberação ao Administrador Geral.`,
+            type: 'error'
+          });
+          limparCamposOtp();
+          return;
+        }
+
+        const nomeUnidade = unidadeEncontrada.nomeFantasia || 'Lava-Jato';
+        const operadorSessao: UsuarioSistema = {
+          uid: `otp-${unidadeEncontrada.id}`,
+          email: '',
+          nome: unidadeEncontrada.nomeProprietario || nomeUnidade,
+          role: 'lavajato',
+          unidadeId: unidadeEncontrada.id,
+          unidadeNome: nomeUnidade,
+          unidadesPermitidas: [unidadeEncontrada.id],
+          ativo: true,
+          statusAprovacao: 'aprovado'
+        };
+
+        try {
+          localStorage.setItem(
+            'hubwash_operador_sessao',
+            JSON.stringify({
+              ...operadorSessao,
+              authMode: 'otp',
+              timestamp: Date.now()
+            })
+          );
+        } catch {}
+
+        setUnidadeDestinoMsg(nomeUnidade);
+        setIsSuccess(true);
+        setTimeout(() => {
+          onSuccess('lavajato', nomeUnidade, undefined, operadorSessao);
+        }, 450);
         return;
       }
 
-      // 3. Verifica se a unidade foi liberada ou bloqueada pelo Admin Geral
-      if (unidadeEncontrada.statusPlano === 'bloqueado') {
-        setMessage({
-          text: `Acesso bloqueado para "${unidadeEncontrada.nomeFantasia}". Solicite a liberação ao Administrador Geral.`,
-          type: 'error'
-        });
-        limparCamposOtp();
-        return;
-      }
-
-      const nomeUnidade = unidadeEncontrada.nomeFantasia || 'Lava-Jato';
-      const operadorSessao: UsuarioSistema = {
-        uid: `otp-${unidadeEncontrada.id}`,
-        email: '',
-        nome: unidadeEncontrada.nomeProprietario || nomeUnidade,
-        role: 'lavajato',
-        unidadeId: unidadeEncontrada.id,
-        unidadeNome: nomeUnidade,
-        unidadesPermitidas: [unidadeEncontrada.id],
-        ativo: true,
-        statusAprovacao: 'aprovado'
-      };
+      // 3. MODO INTELIGENTE CLIENTE: Verifica se o código pertence a um Cliente cadastrado via QR Code
+      let clienteEncontrado: any = null;
 
       try {
-        localStorage.setItem(
-          'hubwash_operador_sessao',
-          JSON.stringify({
-            ...operadorSessao,
-            authMode: 'otp',
-            timestamp: Date.now()
-          })
-        );
+        const salvosClientes = localStorage.getItem('hubwash_banco_clientes');
+        if (salvosClientes) {
+          const parsedClientes = JSON.parse(salvosClientes);
+          if (Array.isArray(parsedClientes)) {
+            clienteEncontrado = parsedClientes.find(
+              (c: any) => String(c?.senhaAcesso || '').trim() === codigo
+            );
+          }
+        }
       } catch {}
 
-      setUnidadeDestinoMsg(nomeUnidade);
-      setIsSuccess(true);
-      setTimeout(() => {
-        onSuccess('lavajato', nomeUnidade, undefined, operadorSessao);
-      }, 450);
+      if (db) {
+        try {
+          const snapCli = await getDocs(
+            query(collection(db, 'clientes'), where('senhaAcesso', '==', codigo))
+          );
+          if (!snapCli.empty) {
+            clienteEncontrado = { id: snapCli.docs[0].id, ...snapCli.docs[0].data() };
+          }
+        } catch {}
+
+        if (!clienteEncontrado) {
+          try {
+            const snapTodosCli = await getDocs(collection(db, 'clientes'));
+            snapTodosCli.forEach((docSnap: any) => {
+              if (!clienteEncontrado) {
+                const d = docSnap.data();
+                if (String(d?.senhaAcesso || '').trim() === codigo) {
+                  clienteEncontrado = { id: docSnap.id, ...d };
+                }
+              }
+            });
+          } catch {}
+        }
+      }
+
+      if (clienteEncontrado) {
+        const unidadeIdCli = String(
+          clienteEncontrado.unidadeVinculadaId ||
+            clienteEncontrado.unidadeId ||
+            clienteEncontrado.unidadeSlug ||
+            'pitstop'
+        )
+          .toLowerCase()
+          .trim();
+
+        const unidadeDoCliente = listaUnidades.find(
+          (u) =>
+            String(u?.id || '').toLowerCase().trim() === unidadeIdCli ||
+            String(u?.nomeFantasia || '').toLowerCase().trim() ===
+              String(clienteEncontrado.unidadeNome || '').toLowerCase().trim()
+        );
+
+        const nomeUnidadeCliente =
+          unidadeDoCliente?.nomeFantasia ||
+          clienteEncontrado.unidadeNome ||
+          'Pit Stop Lava Jato';
+        const idUnidadeFinal = unidadeDoCliente?.id || unidadeIdCli || 'pitstop';
+
+        const clienteSessaoFormatado = {
+          nome: clienteEncontrado.nome || 'Cliente',
+          email: clienteEncontrado.email || '',
+          senhaAcesso: String(clienteEncontrado.senhaAcesso || codigo).trim(),
+          unidadeVinculadaId: idUnidadeFinal,
+          contato: clienteEncontrado.contato || clienteEncontrado.telefone || '(11) 99999-0000',
+          cep: clienteEncontrado.cep || '01001-000',
+          cidade: clienteEncontrado.cidade || 'São Paulo',
+          bairro: clienteEncontrado.bairro || 'Centro',
+          estado: clienteEncontrado.estado || 'SP',
+          tipoVeiculo: clienteEncontrado.tipoVeiculo === 'moto' ? 'moto' : 'carro',
+          marca: clienteEncontrado.marca || 'Marca',
+          modelo: clienteEncontrado.modelo || clienteEncontrado.veiculoPrincipal || 'Veículo',
+          ano: clienteEncontrado.ano || '2023',
+          placa: clienteEncontrado.placa || '',
+          cor: clienteEncontrado.cor || 'Prata',
+          pontosFidelidade:
+            typeof clienteEncontrado.pontosFidelidade === 'number'
+              ? clienteEncontrado.pontosFidelidade
+              : typeof clienteEncontrado.pontos === 'number'
+              ? clienteEncontrado.pontos
+              : 0,
+          brindeSolicitado: Boolean(clienteEncontrado.brindeSolicitado)
+        };
+
+        try {
+          localStorage.setItem('hubwash_inquilino_preferido', idUnidadeFinal);
+          localStorage.setItem('hubwash_cliente_sessao', JSON.stringify(clienteSessaoFormatado));
+        } catch {}
+
+        setUnidadeDestinoMsg(`${clienteSessaoFormatado.nome} • ${nomeUnidadeCliente}`);
+        setIsSuccess(true);
+        setTimeout(() => {
+          onSuccess('cliente', nomeUnidadeCliente, 'home');
+        }, 450);
+        return;
+      }
+
+      setMessage({
+        text: 'Código OTP não encontrado! Confira seu código de 6 caracteres e tente novamente.',
+        type: 'error'
+      });
+      limparCamposOtp();
     } finally {
       setValidando(false);
     }
@@ -380,19 +481,6 @@ export default function LoginOTP({ onSuccess }: LoginOTPProps) {
     autenticarCodigoOtp(codigo);
   };
 
-  const getPrimeiraUnidade = () => {
-    try {
-      const salvos = localStorage.getItem('hubwash_lava_jatos');
-      if (salvos) {
-        const lista = JSON.parse(salvos);
-        if (Array.isArray(lista) && lista.length > 0) {
-          return lista[0].nomeFantasia || 'Pit Stop Lava Jato';
-        }
-      }
-    } catch {}
-    return 'Pit Stop Lava Jato';
-  };
-
   const codigoCompleto = digits.join('').length === 6;
 
   return (
@@ -403,7 +491,7 @@ export default function LoginOTP({ onSuccess }: LoginOTPProps) {
             <div className="success-icon">✓</div>
             <h2>Acesso Autorizado</h2>
             <p>
-              {unidadeDestinoMsg ? `Bem-vindo ao ${unidadeDestinoMsg}!` : 'Código OTP validado com sucesso!'}
+              {unidadeDestinoMsg ? `Bem-vindo: ${unidadeDestinoMsg}!` : 'Código OTP validado com sucesso!'}
               <br />
               Abrindo seu painel...
             </p>
@@ -432,12 +520,13 @@ export default function LoginOTP({ onSuccess }: LoginOTPProps) {
               <h1>Terminal OTP</h1>
               <p className="description flex items-center justify-center gap-1.5 !mb-2">
                 <ShieldCheck size={14} className="text-emerald-400" />
-                <span>Autenticação segura</span>
+                <span>Autenticação segura • Modo Inteligente</span>
               </p>
               <p className="text-xs text-slate-400 leading-relaxed">
                 Digite seu código de 6 dígitos para acessar como{' '}
-                <strong className="text-slate-200">Admin Geral</strong> ou{' '}
-                <strong className="text-cyan-300">Lava-Jato</strong>.
+                <strong className="text-slate-200">Admin Geral</strong>,{' '}
+                <strong className="text-cyan-300">Lava-Jato</strong> ou{' '}
+                <strong className="text-emerald-300">Cliente</strong>.
               </p>
             </div>
 
@@ -485,13 +574,19 @@ export default function LoginOTP({ onSuccess }: LoginOTPProps) {
 
             <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500 pt-1">
               <Lock size={11} />
-              <span>Acesso das unidades liberado exclusivamente pelo Admin Geral</span>
+              <span>Identificação automática de perfil e unidade pelo código OTP</span>
             </div>
 
             <div className="pt-4 border-t border-slate-800 space-y-2 text-center">
               <button
                 type="button"
-                onClick={() => onSuccess('cliente', getPrimeiraUnidade(), 'login')}
+                onClick={() => {
+                  try {
+                    localStorage.removeItem('hubwash_inquilino_preferido');
+                    localStorage.removeItem('hubwash_cliente_sessao');
+                  } catch {}
+                  onSuccess('cliente', '', 'login');
+                }}
                 className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 font-bold text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center gap-2"
               >
                 <LogIn size={16} />

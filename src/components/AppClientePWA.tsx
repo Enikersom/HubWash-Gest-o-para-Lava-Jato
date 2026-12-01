@@ -36,9 +36,10 @@ import {
   Truck,
   Navigation,
   MessageCircle,
-  Check
+  Check,
+  KeyRound
 } from 'lucide-react';
-import { db, collection, addDoc, setDoc, onSnapshot, doc, deleteDoc, query, where, orderBy, getDocs } from '../firebase';
+import { db, collection, addDoc, setDoc, onSnapshot, doc, getDoc, deleteDoc, query, where, orderBy, getDocs } from '../firebase';
 import { 
   buscarDadosSincronizados, 
   registrarClienteServidor, 
@@ -118,11 +119,11 @@ interface AppClientePWAProps {
 }
 
 export default function AppClientePWA({
-  unidadeNome = 'Pit Stop Lava Jato',
+  unidadeNome = '',
   onVoltarLogin,
   telaInicial
 }: AppClientePWAProps) {
-  const [bancoUnidades] = useState<UnidadeLavaJato[]>(() => {
+  const [bancoUnidades, setBancoUnidades] = useState<UnidadeLavaJato[]>(() => {
     const salvos = localStorage.getItem('hubwash_lava_jatos');
     if (salvos) {
       try {
@@ -148,6 +149,18 @@ export default function AppClientePWA({
       { id: 'pitstop', nomeFantasia: 'Pit Stop Lava Jato', contato: '(11) 99999-8888', corTematica: 'blue', logoUrl: (typeof window !== 'undefined' ? localStorage.getItem('hubwash_logo_pitstop') : null) || undefined },
       { id: 'ecowash', nomeFantasia: 'EcoWash Estética', contato: '(11) 97777-6666', corTematica: 'emerald', logoUrl: (typeof window !== 'undefined' ? localStorage.getItem('hubwash_logo_ecowash') : null) || undefined }
     ];
+  });
+
+  const [temUnidadeExplicita, setTemUnidadeExplicita] = useState<boolean>(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('unidade')) return true;
+      }
+    } catch {}
+    if (unidadeNome && unidadeNome.trim().length > 0) return true;
+    if (telaInicial === 'home') return true;
+    return false;
   });
 
   const [unidadeAtual, setUnidadeAtual] = useState<UnidadeLavaJato>(() => {
@@ -187,7 +200,7 @@ export default function AppClientePWA({
         }
 
         const inquilinoSalvo = localStorage.getItem('hubwash_inquilino_preferido');
-        if (inquilinoSalvo) {
+        if (inquilinoSalvo && (unidadeNome || telaInicial === 'home')) {
           const unidadeRecuperada = bancoUnidades.find(u => u.id.toLowerCase() === inquilinoSalvo.toLowerCase());
           if (unidadeRecuperada) {
             const logoSalvo = localStorage.getItem(`hubwash_logo_${unidadeRecuperada.id}`);
@@ -200,7 +213,7 @@ export default function AppClientePWA({
       }
     } catch {}
 
-    if (unidadeNome) {
+    if (unidadeNome && unidadeNome.trim().length > 0) {
       const uPadrao = bancoUnidades.find(
         u => u.nomeFantasia.toLowerCase().includes(unidadeNome.toLowerCase()) ||
              unidadeNome.toLowerCase().includes(u.id.toLowerCase())
@@ -222,10 +235,10 @@ export default function AppClientePWA({
       };
     }
 
-    return bancoUnidades[0] || {
-      id: 'pitstop',
-      nomeFantasia: 'Pit Stop Lava Jato',
-      contato: '(11) 99999-8888',
+    return {
+      id: 'neutro',
+      nomeFantasia: 'Área do Cliente',
+      contato: '',
       corTematica: 'blue'
     };
   });
@@ -244,9 +257,13 @@ export default function AppClientePWA({
 
   // Sincronização dinâmica do logotipo exclusivo da unidade em tempo real
   useEffect(() => {
+    const targetId = unidadeAtual?.id || unidadeIdNormalizada;
+    if (!targetId || targetId === 'neutro') return;
+
     const atualizarLogo = (e?: any) => {
       try {
-        const idAlvo = e?.detail?.unidadeId || unidadeAtual?.id || unidadeIdNormalizada;
+        const idAlvo = e?.detail?.unidadeId || targetId;
+        if (!idAlvo || idAlvo === 'neutro') return;
         const logo = e?.detail?.logoUrl !== undefined 
           ? e.detail.logoUrl 
           : (localStorage.getItem(`hubwash_logo_${idAlvo}`) || undefined);
@@ -260,9 +277,8 @@ export default function AppClientePWA({
     window.addEventListener('storage', atualizarLogo);
 
     let unsubUnidade: (() => void) | null = null;
-    if (db && (unidadeAtual?.id || unidadeIdNormalizada)) {
+    if (db) {
       try {
-        const targetId = unidadeAtual?.id || unidadeIdNormalizada;
         unsubUnidade = onSnapshot(doc(db, 'unidades', targetId), (snap) => {
           if (snap.exists()) {
             const data = snap.data();
@@ -377,8 +393,36 @@ export default function AppClientePWA({
       setTelaAtiva('login');
       setUsuarioLogado(null);
       try { localStorage.removeItem('hubwash_cliente_sessao'); } catch {}
+    } else if (telaInicial === 'home') {
+      setTelaAtiva('home');
     }
   }, [telaInicial]);
+
+  // Sincroniza lista global de unidades para que o Modo Inteligente OTP resolva qualquer lava-jato
+  useEffect(() => {
+    if (!db) return;
+    try {
+      const unsub = onSnapshot(collection(db, 'unidades'), (snap: any) => {
+        if (snap.empty) return;
+        const lista: UnidadeLavaJato[] = [];
+        snap.forEach((docSnap: any, idx: number) => {
+          const d = docSnap.data();
+          if (docSnap.id === 'alef-jato' || String(d?.nomeFantasia || '').toLowerCase().includes('alef')) return;
+          lista.push({
+            id: docSnap.id,
+            nomeFantasia: d?.nomeFantasia || 'Lava Jato',
+            contato: d?.contato || '(11) 99999-8888',
+            corTematica: d?.corTematica || (idx % 2 === 0 ? 'blue' : 'emerald'),
+            logoUrl: d?.logoUrl || (typeof window !== 'undefined' ? localStorage.getItem(`hubwash_logo_${docSnap.id}`) : null) || undefined
+          });
+        });
+        if (lista.length > 0) {
+          setBancoUnidades(lista);
+        }
+      }, () => {});
+      return () => unsub();
+    } catch {}
+  }, []);
 
   // Agendamentos persistentes
   const [todosAgendamentos, setTodosAgendamentos] = useState<Agendamento[]>(() => {
@@ -684,7 +728,12 @@ export default function AppClientePWA({
   // MODAL DE CANCELAMENTO DE AGENDAMENTO (sem window.confirm)
   const [agendamentoParaCancelar, setAgendamentoParaCancelar] = useState<string | null>(null);
 
-  // FORMULÁRIOS DE LOGIN E AGENDAMENTO
+  // FORMULÁRIOS DE LOGIN (OTP INTELIGENTE + CLÁSSICO) E AGENDAMENTO
+  const [loginOtpDigits, setLoginOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const loginOtpRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const [validandoOtpCliente, setValidandoOtpCliente] = useState(false);
+  const [erroOtpCliente, setErroOtpCliente] = useState('');
+  const [modoLoginClassico, setModoLoginClassico] = useState(false);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginSenha, setLoginSenha] = useState('');
   const hojeString = new Date().toISOString().split('T')[0];
@@ -794,12 +843,12 @@ export default function AppClientePWA({
         localStorage.setItem('hubwash_inquilino_preferido', novaUnidade.id);
       }
     } else {
-      // 🔍 CASO ENTRE DE CASA SEM QR CODE: Tenta ler a memória interna do celular
       const inquilinoSalvoNaMemoria = localStorage.getItem('hubwash_inquilino_preferido');
-      if (inquilinoSalvoNaMemoria) {
+      if (inquilinoSalvoNaMemoria && (unidadeNome || telaInicial === 'home')) {
         const unidadeRecuperada = bancoUnidades.find(u => u.id.toLowerCase() === inquilinoSalvoNaMemoria.toLowerCase());
         if (unidadeRecuperada) {
           setUnidadeAtual(unidadeRecuperada);
+          setTemUnidadeExplicita(true);
         } else if (unidadeNome) {
           setUnidadeAtual({
             id: inquilinoSalvoNaMemoria,
@@ -807,22 +856,29 @@ export default function AppClientePWA({
             contato: '(11) 99999-8888',
             corTematica: 'blue'
           });
+          setTemUnidadeExplicita(true);
         }
-      } else if (unidadeNome) {
+      } else if (unidadeNome && unidadeNome.trim().length > 0) {
         const unidadePadrao = bancoUnidades.find(
           u => u.nomeFantasia.toLowerCase().includes(unidadeNome.toLowerCase()) ||
                unidadeNome.toLowerCase().includes(u.id.toLowerCase())
-        ) || bancoUnidades[0];
-        setUnidadeAtual(unidadePadrao);
+        );
+        if (unidadePadrao) {
+          setUnidadeAtual(unidadePadrao);
+          setTemUnidadeExplicita(true);
+        }
       }
     }
     setCarregandoUnidade(false);
-  }, [bancoUnidades, unidadeNome]);
+  }, [bancoUnidades, unidadeNome, telaInicial]);
 
 
 
   // ➡️ SINCRONIZAÇÃO EM TEMPO REAL COM SERVIDOR CENTRAL E FIREBASE (MOBILE <-> NOTEBOOK)
   useEffect(() => {
+    // No modo neutro (sem unidade vinculada/logada), não carrega nem mistura dados de nenhuma unidade específica
+    if (!temUnidadeExplicita || unidadeIdNormalizada === 'neutro') return;
+
     // 1. Polling contínuo de sincronização com o servidor central (a cada 3s)
     let isMontado = true;
 
@@ -1243,8 +1299,20 @@ export default function AppClientePWA({
     e.preventDefault();
     if (isCadastrando) return;
 
-    if (!cadNome.trim() || !cadEmail.trim() || !cadSenha.trim() || !cadPlaca.trim() || !cadModelo.trim() || !unidadeAtual) {
+    if (!temUnidadeExplicita || !unidadeAtual || unidadeAtual.id === 'neutro') {
+      mostrarToast('Para se cadastrar, escaneie o QR Code no balcão do seu lava-jato.', 'erro');
+      setTelaAtiva('login');
+      return;
+    }
+
+    if (!cadNome.trim() || !cadEmail.trim() || !cadSenha.trim() || !cadPlaca.trim() || !cadModelo.trim()) {
       mostrarToast('Por favor, preencha os campos obrigatórios (*)', 'erro');
+      return;
+    }
+
+    const senhaOtpLimpa = cadSenha.trim();
+    if (senhaOtpLimpa.length !== 6) {
+      mostrarToast('A senha de acesso deve ter exatamente 6 caracteres (letras ou números) para entrar pelo modo OTP.', 'erro');
       return;
     }
 
@@ -1254,16 +1322,50 @@ export default function AppClientePWA({
     );
 
     if (clienteExistente) {
-      mostrarToast('Este e-mail já possui cadastro nesta unidade. Por favor, acesse com sua senha de login.', 'info');
+      mostrarToast('Este e-mail já possui cadastro nesta unidade. Use sua senha OTP de 6 caracteres para entrar.', 'info');
       setLoginEmail(cadEmail.trim());
       setLoginSenha('');
       setTelaAtiva('login');
       return;
     }
 
+    // Evita colisão de senha OTP com Admin Master, unidades de Lava-Jato ou outros clientes
+    try {
+      const pinMasterLocal = localStorage.getItem('hubwash_master_pin') || '124020';
+      const unidadesLocais = JSON.parse(localStorage.getItem('hubwash_lava_jatos') || '[]');
+      const colideComOperador =
+        senhaOtpLimpa === pinMasterLocal ||
+        (Array.isArray(unidadesLocais) && unidadesLocais.some((u: any) => String(u?.senhaProvisoria || '').trim() === senhaOtpLimpa));
+
+      if (colideComOperador) {
+        mostrarToast('Esta combinação de 6 caracteres é reservada. Escolha outra senha OTP para sua conta.', 'erro');
+        return;
+      }
+
+      const colideLocalCliente = bancoClientes.some(
+        (c) => String(c?.senhaAcesso || '').trim() === senhaOtpLimpa
+      );
+      if (colideLocalCliente) {
+        mostrarToast('Esta senha OTP já está em uso por outro cliente. Escolha outra senha de 6 caracteres.', 'erro');
+        return;
+      }
+    } catch {}
+
     setIsCadastrando(true);
 
     try {
+      if (db) {
+        try {
+          const snapColisao = await getDocs(
+            query(collection(db, 'clientes'), where('senhaAcesso', '==', senhaOtpLimpa))
+          );
+          if (!snapColisao.empty) {
+            mostrarToast('Esta senha OTP de 6 caracteres já está cadastrada. Escolha outra combinação.', 'erro');
+            setIsCadastrando(false);
+            return;
+          }
+        } catch {}
+      }
       const veiculoTexto = `${cadModelo.trim()}${cadPlaca ? ` (${cadPlaca.trim().toUpperCase()})` : ''}`;
 
       // ➡️ NOVO CLIENTE COMEÇA COM EXATAMENTE 0 PONTOS
@@ -1286,14 +1388,17 @@ export default function AppClientePWA({
         pontosFidelidade: 0 // ➡️ 0 PONTOS INICIAIS (somente o administrador pontua)
       };
 
-      // 💾 Persistência imediata do Usuário Logado na sessão do celular e transição instantânea
+      // 💾 Persistência imediata da unidade + usuário logado na sessão do celular e transição instantânea
+      try {
+        localStorage.setItem('hubwash_inquilino_preferido', unidadeIdNormalizada);
+      } catch {}
       localStorage.setItem('hubwash_cliente_sessao', JSON.stringify(novoCliente));
       setUsuarioLogado(novoCliente);
       setBancoClientes(prev => [...prev.filter(c => String(c.email || '').toLowerCase() !== String(novoCliente.email || '').toLowerCase()), novoCliente]);
 
       // 🛑 Transição instantânea para a Home (sem travar nem exigir 3 cliques)
       setTelaAtiva('home');
-      mostrarToast(`🎉 Bem-vindo(a) ao ${unidadeAtual.nomeFantasia}, ${novoCliente.nome}!`, 'sucesso');
+      mostrarToast(`🎉 Bem-vindo(a) ao ${unidadeAtual.nomeFantasia}! Senha OTP "${novoCliente.senhaAcesso}" salva.`, 'sucesso');
 
       // 🧹 Zera os inputs do formulário de cadastro
       setCadNome('');
@@ -1395,10 +1500,235 @@ export default function AppClientePWA({
     }
   };
 
-  // ➡️ LOGIN INDIVIDUAL DO CLIENTE (SEM EXPOSIÇÃO DE OUTROS CLIENTES)
-  const handleLogin = (e: React.FormEvent) => {
+  // ➡️ LOGIN OTP INTELIGENTE PARA CLIENTES (IDENTIFICA AUTOMATICAMENTE O LAVA-JATO DO CADASTRO)
+  const autenticarClientePorOtp = async (codigoDigitado: string) => {
+    const codigo = codigoDigitado.trim();
+    if (codigo.length !== 6 || validandoOtpCliente) return;
+
+    setValidandoOtpCliente(true);
+    setErroOtpCliente('');
+
+    try {
+      let clienteEncontrado: any = bancoClientes.find(
+        (c) => String(c?.senhaAcesso || '').trim() === codigo
+      );
+
+      // Busca no Firestore para garantir acesso multi-dispositivo (inclusive recém-cadastrados via QR Code)
+      if (!clienteEncontrado && db) {
+        try {
+          const snapCli = await getDocs(
+            query(collection(db, 'clientes'), where('senhaAcesso', '==', codigo))
+          );
+          if (!snapCli.empty) {
+            clienteEncontrado = { id: snapCli.docs[0].id, ...snapCli.docs[0].data() };
+          }
+        } catch {}
+
+        if (!clienteEncontrado) {
+          try {
+            const snapTodos = await getDocs(collection(db, 'clientes'));
+            snapTodos.forEach((docSnap: any) => {
+              if (!clienteEncontrado) {
+                const d = docSnap.data();
+                if (String(d?.senhaAcesso || '').trim() === codigo) {
+                  clienteEncontrado = { id: docSnap.id, ...d };
+                }
+              }
+            });
+          } catch {}
+        }
+      }
+
+      if (!clienteEncontrado) {
+        setErroOtpCliente('Senha OTP não encontrada. Verifique os 6 dígitos criados no seu cadastro via QR Code.');
+        setLoginOtpDigits(['', '', '', '', '', '']);
+        setTimeout(() => loginOtpRefs.current[0]?.focus(), 50);
+        return;
+      }
+
+      // Resolve automaticamente a unidade do lava-jato em que o cliente se cadastrou
+      const unidadeAlvoSlug = String(
+        clienteEncontrado.unidadeVinculadaId ||
+          clienteEncontrado.unidadeId ||
+          clienteEncontrado.unidadeSlug ||
+          unidadeIdNormalizada ||
+          'pitstop'
+      )
+        .toLowerCase()
+        .trim();
+
+      let unidadeResolvida = bancoUnidades.find(
+        (u) =>
+          u.id.toLowerCase().trim() === unidadeAlvoSlug ||
+          u.nomeFantasia.toLowerCase().trim() === String(clienteEncontrado.unidadeNome || '').toLowerCase().trim()
+      );
+
+      if (!unidadeResolvida && db) {
+        try {
+          const snapUnidade = await getDoc(doc(db, 'unidades', unidadeAlvoSlug));
+          if (snapUnidade.exists()) {
+            const d = snapUnidade.data();
+            unidadeResolvida = {
+              id: snapUnidade.id,
+              nomeFantasia: d?.nomeFantasia || clienteEncontrado.unidadeNome || 'Lava Jato',
+              contato: d?.contato || '(11) 99999-8888',
+              corTematica: d?.corTematica || 'blue',
+              logoUrl: d?.logoUrl || undefined
+            };
+          }
+        } catch {}
+      }
+
+      if (!unidadeResolvida) {
+        unidadeResolvida = {
+          id: unidadeAlvoSlug,
+          nomeFantasia: clienteEncontrado.unidadeNome || unidadeAtual?.nomeFantasia || 'Lava Jato',
+          contato: '(11) 99999-8888',
+          corTematica: 'blue',
+          logoUrl: (typeof window !== 'undefined' ? localStorage.getItem(`hubwash_logo_${unidadeAlvoSlug}`) : null) || undefined
+        };
+      }
+
+      const clienteFormatado: Cliente = {
+        nome: clienteEncontrado.nome || 'Cliente',
+        email: clienteEncontrado.email || '',
+        senhaAcesso: String(clienteEncontrado.senhaAcesso || codigo).trim(),
+        unidadeVinculadaId: unidadeResolvida.id,
+        contato: clienteEncontrado.contato || clienteEncontrado.telefone || '(11) 99999-0000',
+        cep: clienteEncontrado.cep || '01001-000',
+        cidade: clienteEncontrado.cidade || 'São Paulo',
+        bairro: clienteEncontrado.bairro || 'Centro',
+        estado: clienteEncontrado.estado || 'SP',
+        tipoVeiculo: clienteEncontrado.tipoVeiculo === 'moto' ? 'moto' : 'carro',
+        marca: clienteEncontrado.marca || 'Veículo',
+        modelo: clienteEncontrado.modelo || clienteEncontrado.veiculoPrincipal || 'Veículo Cadastrado',
+        ano: clienteEncontrado.ano || '2023',
+        placa: clienteEncontrado.placa || '',
+        cor: clienteEncontrado.cor || 'Prata',
+        pontosFidelidade:
+          typeof clienteEncontrado.pontosFidelidade === 'number'
+            ? clienteEncontrado.pontosFidelidade
+            : typeof clienteEncontrado.pontos === 'number'
+            ? clienteEncontrado.pontos
+            : 0,
+        brindeSolicitado: Boolean(clienteEncontrado.brindeSolicitado)
+      };
+
+      setUnidadeAtual(unidadeResolvida);
+      setTemUnidadeExplicita(true);
+      try {
+        localStorage.setItem('hubwash_inquilino_preferido', unidadeResolvida.id);
+        localStorage.setItem('hubwash_cliente_sessao', JSON.stringify(clienteFormatado));
+      } catch {}
+
+      setBancoClientes((prev) => [
+        ...prev.filter(
+          (c) =>
+            !(
+              String(c.email || '').toLowerCase() === String(clienteFormatado.email || '').toLowerCase() &&
+              c.unidadeVinculadaId === clienteFormatado.unidadeVinculadaId
+            )
+        ),
+        clienteFormatado
+      ]);
+
+      setLoginOtpDigits(['', '', '', '', '', '']);
+      setUsuarioLogado(clienteFormatado);
+      setTelaAtiva('home');
+      mostrarToast(`✅ Bem-vindo(a), ${clienteFormatado.nome}! Conectado ao ${unidadeResolvida.nomeFantasia}.`, 'sucesso');
+
+      try {
+        if (typeof window !== 'undefined' && window.history?.replaceState) {
+          const urlAtual = new URL(window.location.href);
+          urlAtual.searchParams.delete('rota');
+          window.history.replaceState({}, '', urlAtual.toString());
+        }
+      } catch {}
+    } finally {
+      setValidandoOtpCliente(false);
+    }
+  };
+
+  const handleClienteOtpDigit = (index: number, value: string) => {
+    const clean = value.replace(/\s+/g, '');
+    if (!clean) {
+      const next = [...loginOtpDigits];
+      next[index] = '';
+      setLoginOtpDigits(next);
+      return;
+    }
+
+    if (clean.length > 1) {
+      const chars = clean.slice(0, 6).split('');
+      const next = ['', '', '', '', '', ''];
+      chars.forEach((c, idx) => {
+        next[idx] = c;
+      });
+      setLoginOtpDigits(next);
+      setErroOtpCliente('');
+      if (chars.length === 6) {
+        loginOtpRefs.current[5]?.focus();
+        autenticarClientePorOtp(next.join(''));
+      } else {
+        loginOtpRefs.current[Math.min(chars.length, 5)]?.focus();
+      }
+      return;
+    }
+
+    const next = [...loginOtpDigits];
+    next[index] = clean;
+    setLoginOtpDigits(next);
+    setErroOtpCliente('');
+
+    if (index < 5) {
+      loginOtpRefs.current[index + 1]?.focus();
+    } else if (next.every((d) => d.length === 1)) {
+      autenticarClientePorOtp(next.join(''));
+    }
+  };
+
+  const handleClienteOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace') {
+      if (!loginOtpDigits[index] && index > 0) {
+        const next = [...loginOtpDigits];
+        next[index - 1] = '';
+        setLoginOtpDigits(next);
+        loginOtpRefs.current[index - 1]?.focus();
+      }
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      loginOtpRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && index < 5) {
+      loginOtpRefs.current[index + 1]?.focus();
+    } else if (e.key === 'Enter') {
+      const codigo = loginOtpDigits.join('');
+      if (codigo.length === 6) {
+        autenticarClientePorOtp(codigo);
+      }
+    }
+  };
+
+  const handleClienteOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     e.preventDefault();
-    if (!loginEmail.trim() || !unidadeAtual) {
+    const pasted = e.clipboardData.getData('text').replace(/\s+/g, '').slice(0, 6);
+    if (!pasted) return;
+    const next = ['', '', '', '', '', ''];
+    for (let i = 0; i < pasted.length; i++) {
+      next[i] = pasted[i];
+    }
+    setLoginOtpDigits(next);
+    setErroOtpCliente('');
+    if (pasted.length === 6) {
+      loginOtpRefs.current[5]?.focus();
+      autenticarClientePorOtp(next.join(''));
+    } else {
+      loginOtpRefs.current[Math.min(pasted.length, 5)]?.focus();
+    }
+  };
+
+  // ➡️ LOGIN INDIVIDUAL DO CLIENTE (MODO CLÁSSICO FALLBACK — SUPORTA MODO NEUTRO)
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loginEmail.trim()) {
       mostrarToast('Informe o seu e-mail de acesso.', 'erro');
       return;
     }
@@ -1406,19 +1736,34 @@ export default function AppClientePWA({
     const termoLimpo = loginEmail.trim().toLowerCase();
     const termoNumeros = loginEmail.replace(/\D/g, '');
     const senhaLimpa = loginSenha.trim();
+    const modoNeutroAtivo = !temUnidadeExplicita;
 
-    // Permite login por E-mail, Nome ou WhatsApp
-    let clienteLocalizado = bancoClientes.find(
+    // Permite login por E-mail, Nome ou WhatsApp (no modo neutro busca em qualquer unidade)
+    let clienteLocalizado: any = bancoClientes.find(
       c =>
         ((c.email && String(c.email).toLowerCase() === termoLimpo) ||
          (c.nome && String(c.nome).toLowerCase() === termoLimpo) ||
          (termoNumeros.length >= 8 && c.contato && String(c.contato).replace(/\D/g, '').includes(termoNumeros))) &&
-        (c.senhaAcesso === senhaLimpa || !c.senhaAcesso || senhaLimpa.length >= 4) &&
-        (c.unidadeVinculadaId === unidadeIdNormalizada || (unidadeAtual && c.unidadeVinculadaId === unidadeAtual.id) || !c.unidadeVinculadaId)
+        (c.senhaAcesso === senhaLimpa || !c.senhaAcesso) &&
+        (modoNeutroAtivo || c.unidadeVinculadaId === unidadeIdNormalizada || (unidadeAtual && c.unidadeVinculadaId === unidadeAtual.id) || !c.unidadeVinculadaId)
     );
 
-    // Fallback: busca nos clientes sincronizados do lava jato
-    if (!clienteLocalizado) {
+    if (!clienteLocalizado && db) {
+      try {
+        const snapEmail = await getDocs(query(collection(db, 'clientes'), where('email', '==', loginEmail.trim())));
+        snapEmail.forEach((docSnap: any) => {
+          if (!clienteLocalizado) {
+            const d = docSnap.data();
+            if (String(d?.senhaAcesso || '').trim() === senhaLimpa) {
+              clienteLocalizado = { id: docSnap.id, ...d };
+            }
+          }
+        });
+      } catch {}
+    }
+
+    // Fallback: busca nos clientes sincronizados do lava jato quando já há unidade vinculada
+    if (!clienteLocalizado && !modoNeutroAtivo) {
       try {
         const salvosFid = localStorage.getItem('hubwash_clientes_fidelidade');
         if (salvosFid) {
@@ -1447,19 +1792,65 @@ export default function AppClientePWA({
               cor: 'Prata',
               pontosFidelidade: achado.pontos || 0
             };
-            setBancoClientes(prev => [...prev.filter(c => String(c.email || '').toLowerCase() !== String(clienteLocalizado?.email || '').toLowerCase()), clienteLocalizado!]);
           }
         }
       } catch {}
     }
 
     if (clienteLocalizado) {
-      localStorage.setItem('hubwash_cliente_sessao', JSON.stringify(clienteLocalizado));
-      setUsuarioLogado(clienteLocalizado);
+      const unidadeAlvoSlug = String(
+        clienteLocalizado.unidadeVinculadaId ||
+          clienteLocalizado.unidadeId ||
+          clienteLocalizado.unidadeSlug ||
+          (!modoNeutroAtivo ? unidadeIdNormalizada : 'pitstop')
+      ).toLowerCase().trim();
+
+      let unidadeResolvida = bancoUnidades.find(u => u.id.toLowerCase().trim() === unidadeAlvoSlug);
+      if (!unidadeResolvida && db) {
+        try {
+          const snapU = await getDoc(doc(db, 'unidades', unidadeAlvoSlug));
+          if (snapU.exists()) {
+            const d = snapU.data();
+            unidadeResolvida = {
+              id: snapU.id,
+              nomeFantasia: d?.nomeFantasia || clienteLocalizado.unidadeNome || 'Lava Jato',
+              contato: d?.contato || '(11) 99999-8888',
+              corTematica: d?.corTematica || 'blue',
+              logoUrl: d?.logoUrl || undefined
+            };
+          }
+        } catch {}
+      }
+      if (!unidadeResolvida) {
+        unidadeResolvida = !modoNeutroAtivo ? unidadeAtual : {
+          id: unidadeAlvoSlug,
+          nomeFantasia: clienteLocalizado.unidadeNome || 'Lava Jato',
+          contato: '(11) 99999-8888',
+          corTematica: 'blue'
+        };
+      }
+
+      const cliSessao: Cliente = {
+        ...clienteLocalizado,
+        unidadeVinculadaId: unidadeResolvida.id
+      };
+
+      setUnidadeAtual(unidadeResolvida);
+      setTemUnidadeExplicita(true);
+      try {
+        localStorage.setItem('hubwash_inquilino_preferido', unidadeResolvida.id);
+        localStorage.setItem('hubwash_cliente_sessao', JSON.stringify(cliSessao));
+      } catch {}
+      setUsuarioLogado(cliSessao);
       setTelaAtiva('home');
-      mostrarToast(`Bem-vindo(a), ${clienteLocalizado.nome}!`, 'sucesso');
+      mostrarToast(`Bem-vindo(a), ${cliSessao.nome}! Conectado ao ${unidadeResolvida.nomeFantasia}.`, 'sucesso');
     } else {
-      mostrarToast(`Cadastro não encontrado no ${unidadeAtual.nomeFantasia}. Verifique seus dados ou cadastre-se.`, 'erro');
+      mostrarToast(
+        modoNeutroAtivo
+          ? 'Cadastro não encontrado. Confira seu e-mail/senha ou escaneie o QR Code do seu lava-jato.'
+          : `Cadastro não encontrado no ${unidadeAtual.nomeFantasia}. Verifique seus dados ou cadastre-se.`,
+        'erro'
+      );
     }
 
     // Limpa parâmetro de rota da URL para manter sessão limpa
@@ -2619,12 +3010,12 @@ export default function AppClientePWA({
           />
         </div>
 
-        {/* TOPBAR DINÂMICO */}
+        {/* TOPBAR DINÂMICO (NEUTRO ANTES DO LOGIN QUANDO SEM QR CODE) */}
         <header className="bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80 px-4 py-3 flex items-center justify-between sticky top-0 z-40">
           <div className="flex items-center gap-2">
             <img
-              src={unidadeAtual.logoUrl || "/logo.png"}
-              alt={unidadeAtual.nomeFantasia}
+              src={(!usuarioLogado && !temUnidadeExplicita) ? "/logo.png" : (unidadeAtual.logoUrl || "/logo.png")}
+              alt={(!usuarioLogado && !temUnidadeExplicita) ? "HubWash" : unidadeAtual.nomeFantasia}
               onError={(e) => {
                 const target = e.currentTarget;
                 if (target.src !== '/logo.png') {
@@ -2636,8 +3027,12 @@ export default function AppClientePWA({
               className="h-7 w-auto max-w-[80px] object-contain rounded-md shrink-0"
             />
             <div>
-              <span className="font-bold text-xs tracking-tight text-white block leading-tight">{unidadeAtual.nomeFantasia}</span>
-              <span className="text-[10px] text-cyan-400 font-mono">Unidade: {unidadeAtual.id}</span>
+              <span className="font-bold text-xs tracking-tight text-white block leading-tight">
+                {(!usuarioLogado && !temUnidadeExplicita) ? 'Área do Cliente' : unidadeAtual.nomeFantasia}
+              </span>
+              <span className="text-[10px] text-cyan-400 font-mono">
+                {(!usuarioLogado && !temUnidadeExplicita) ? 'Acesso OTP Multi-Unidades' : `Unidade: ${unidadeAtual.id}`}
+              </span>
             </div>
           </div>
 
@@ -2648,6 +3043,11 @@ export default function AppClientePWA({
                 onClick={() => {
                   setUsuarioLogado(null);
                   try { localStorage.removeItem('hubwash_cliente_sessao'); } catch {}
+                  const temSlugUrl = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('unidade');
+                  if (!temSlugUrl && !unidadeNome) {
+                    setTemUnidadeExplicita(false);
+                    try { localStorage.removeItem('hubwash_inquilino_preferido'); } catch {}
+                  }
                   setTelaAtiva('login');
                   mostrarToast('Sessão encerrada com sucesso.', 'info');
                 }}
@@ -2669,7 +3069,7 @@ export default function AppClientePWA({
                     <span>Sou Cliente</span>
                   </button>
                 )}
-                {telaAtiva === 'login' && (
+                {telaAtiva === 'login' && temUnidadeExplicita && (
                   <button
                     type="button"
                     onClick={() => setTelaAtiva('cadastro')}
@@ -2759,20 +3159,24 @@ export default function AppClientePWA({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-slate-400">Senha de Acesso *</label>
+                    <label className="text-slate-400">Senha OTP (6 dígitos) *</label>
                     <input
                       id="cadastro-cliente-senha"
                       name="hubwash_novo_senha"
                       type="password"
+                      maxLength={6}
                       required
                       autoComplete="new-password"
                       value={cadSenha}
-                      onChange={e => setCadSenha(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-blue-500"
+                      onChange={e => setCadSenha(e.target.value.replace(/\s+/g, ''))}
+                      placeholder="Ex: cli123 (6 chars)"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-blue-500"
                     />
                   </div>
                 </div>
+                <p className="text-[10px] text-cyan-300/90 leading-snug -mt-1">
+                  Use esta senha de <strong>6 caracteres</strong> para acessar direto o {unidadeAtual.nomeFantasia} pelo modo OTP.
+                </p>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
@@ -2969,15 +3373,15 @@ export default function AppClientePWA({
           )}
 
           {/* ========================================== */}
-          {/* TELA 2: LOGIN DO CLIENTE */}
+          {/* TELA 2: LOGIN DO CLIENTE (MODO OTP INTELIGENTE + CLÁSSICO) */}
           {/* ========================================== */}
           {telaAtiva === 'login' && (
             <div className="space-y-4 py-2">
-              <div className="text-center space-y-1">
+              <div className="text-center space-y-1.5">
                 <div className="flex justify-center mb-1">
                   <img
-                    src={unidadeAtual.logoUrl || "/logo.png"}
-                    alt={unidadeAtual.nomeFantasia}
+                    src={(!usuarioLogado && !temUnidadeExplicita) ? "/logo.png" : (unidadeAtual.logoUrl || "/logo.png")}
+                    alt={(!usuarioLogado && !temUnidadeExplicita) ? "HubWash" : unidadeAtual.nomeFantasia}
                     onError={(e) => {
                       const target = e.currentTarget;
                       if (target.src !== '/logo.png') {
@@ -2990,66 +3394,141 @@ export default function AppClientePWA({
                   />
                 </div>
                 <div className="w-12 h-12 rounded-2xl bg-blue-600/20 border border-blue-500/30 text-blue-400 flex items-center justify-center mx-auto shadow-lg">
-                  <LogIn size={22} />
+                  <KeyRound size={22} />
                 </div>
-                <h2 className="text-base font-extrabold text-white">Acessar Minha Conta</h2>
-                <p className="text-xs text-slate-400">Login exclusivo para clientes do <strong className="text-slate-200">{unidadeAtual.nomeFantasia}</strong>.</p>
+                <h2 className="text-base font-extrabold text-white">Acesso Cliente OTP</h2>
+                <p className="text-xs text-slate-300 leading-relaxed max-w-xs mx-auto">
+                  {modoLoginClassico
+                    ? (!temUnidadeExplicita
+                        ? 'Entre com seu e-mail e senha para localizar automaticamente seu lava-jato.'
+                        : `Entre com seu e-mail e senha do ${unidadeAtual.nomeFantasia}.`)
+                    : 'Digite a senha de 6 caracteres criada no cadastro via QR Code. Identificamos seu lava-jato automaticamente.'}
+                </p>
               </div>
 
-              <form onSubmit={handleLogin} className="space-y-3 text-xs font-semibold">
-                <div className="space-y-1">
-                  <label htmlFor="login-email" className="text-slate-400">Seu E-mail *</label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
-                    <input
-                      id="login-email"
-                      name="email"
-                      type="text"
-                      autoComplete="email"
-                      required
-                      value={loginEmail}
-                      onChange={e => setLoginEmail(e.target.value)}
-                      placeholder="seu@email.com"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-white focus:outline-none focus:border-blue-500 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="login-senha" className="text-slate-400">Senha de Acesso *</label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
-                    <input
-                      id="login-senha"
-                      name="password"
-                      type="password"
-                      autoComplete="current-password"
-                      required
-                      value={loginSenha}
-                      onChange={e => setLoginSenha(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-white focus:outline-none focus:border-blue-500 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  className={`w-full py-3 rounded-xl font-bold uppercase tracking-wider text-xs cursor-pointer flex items-center justify-center gap-2 ${corTemaBtn}`}
+              {!modoLoginClassico ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const codigo = loginOtpDigits.join('');
+                    if (codigo.length < 6) {
+                      setErroOtpCliente('Digite os 6 caracteres da sua senha OTP.');
+                      return;
+                    }
+                    autenticarClientePorOtp(codigo);
+                  }}
+                  className="space-y-4 pt-1"
                 >
-                  <LogIn size={15} />
-                  <span>Entrar no {unidadeAtual.nomeFantasia}</span>
-                </button>
-              </form>
+                  <div className="otp-inputs !mb-2">
+                    {loginOtpDigits.map((digit, index) => (
+                      <input
+                        key={index}
+                        ref={(el) => {
+                          loginOtpRefs.current[index] = el;
+                        }}
+                        type="password"
+                        inputMode="text"
+                        autoComplete="off"
+                        maxLength={6}
+                        value={digit}
+                        onChange={(e) => handleClienteOtpDigit(index, e.target.value)}
+                        onKeyDown={(e) => handleClienteOtpKeyDown(index, e)}
+                        onPaste={handleClienteOtpPaste}
+                        aria-label={`Dígito senha cliente ${index + 1}`}
+                        className={`otp-input ${digit ? 'filled' : ''}`}
+                      />
+                    ))}
+                  </div>
 
-              <div className="text-center pt-2">
+                  {erroOtpCliente && (
+                    <div className="text-center text-xs font-medium text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl p-2.5">
+                      {erroOtpCliente}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={loginOtpDigits.join('').length < 6 || validandoOtpCliente}
+                    className={`w-full py-3 rounded-xl font-bold uppercase tracking-wider text-xs cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 ${corTemaBtn}`}
+                  >
+                    <KeyRound size={15} />
+                    <span>{validandoOtpCliente ? 'Localizando Conta...' : 'Entrar no Meu Lava-Jato'}</span>
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleLogin} className="space-y-3 text-xs font-semibold">
+                  <div className="space-y-1">
+                    <label htmlFor="login-email" className="text-slate-400">Seu E-mail *</label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                      <input
+                        id="login-email"
+                        name="email"
+                        type="text"
+                        autoComplete="email"
+                        required
+                        value={loginEmail}
+                        onChange={e => setLoginEmail(e.target.value)}
+                        placeholder="seu@email.com"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-white focus:outline-none focus:border-blue-500 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="login-senha" className="text-slate-400">Senha de Acesso *</label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                      <input
+                        id="login-senha"
+                        name="password"
+                        type="password"
+                        autoComplete="current-password"
+                        required
+                        value={loginSenha}
+                        onChange={e => setLoginSenha(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-white focus:outline-none focus:border-blue-500 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className={`w-full py-3 rounded-xl font-bold uppercase tracking-wider text-xs cursor-pointer flex items-center justify-center gap-2 ${corTemaBtn}`}
+                  >
+                    <LogIn size={15} />
+                    <span>{!temUnidadeExplicita ? 'Localizar e Entrar' : `Entrar no ${unidadeAtual.nomeFantasia}`}</span>
+                  </button>
+                </form>
+              )}
+
+              <div className="text-center pt-2 space-y-2.5">
                 <button
                   type="button"
-                  onClick={() => setTelaAtiva('cadastro')}
-                  className="text-xs font-semibold text-slate-400 hover:text-blue-400 transition cursor-pointer flex items-center justify-center gap-1.5 mx-auto"
+                  onClick={() => {
+                    setModoLoginClassico(!modoLoginClassico);
+                    setErroOtpCliente('');
+                  }}
+                  className="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 underline cursor-pointer block mx-auto"
                 >
-                  <UserPlus size={14} /> Criar conta nova neste Lava-Jato
+                  {modoLoginClassico ? 'Voltar para entrada rápida via código OTP (6 dígitos)' : 'Ou entrar com e-mail e senha'}
                 </button>
+
+                {temUnidadeExplicita ? (
+                  <button
+                    type="button"
+                    onClick={() => setTelaAtiva('cadastro')}
+                    className="text-xs font-semibold text-slate-300 hover:text-blue-400 transition cursor-pointer flex items-center justify-center gap-1.5 mx-auto"
+                  >
+                    <UserPlus size={14} /> Criar conta nova neste Lava-Jato
+                  </button>
+                ) : (
+                  <div className="mt-2 p-2.5 rounded-xl bg-slate-950/75 border border-slate-800 text-[11px] text-slate-300 leading-relaxed">
+                    Ainda não possui cadastro?{' '}
+                    <strong className="text-cyan-300">Escaneie o QR Code</strong> no balcão do seu lava-jato para criar sua conta e sua senha OTP vinculada à unidade correta.
+                  </div>
+                )}
               </div>
             </div>
           )}
