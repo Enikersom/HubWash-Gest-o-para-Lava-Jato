@@ -2168,8 +2168,20 @@ export default function AppClientePWA({
 
   const corTemaBadge = unidadeAtual.corTematica === 'emerald' ? 'bg-emerald-600 text-white' : 'bg-blue-600 text-white';
 
+  const isTelaAutenticacaoCliente = !usuarioLogado && (telaAtiva === 'login' || telaAtiva === 'cadastro');
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-0 sm:p-4 font-sans antialiased">
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-0 sm:p-4 font-sans antialiased relative overflow-hidden">
+      {/* Fundo concentrado externo (visível ao redor do frame em telas maiores) */}
+      <div className="fixed inset-0 pointer-events-none z-0">
+        <img
+          src="/assets/aistudio/An_ncio_Cinematogr_fico_de_Lava_Jato_d62172bc.png"
+          alt=""
+          aria-hidden="true"
+          className="w-full h-full object-cover object-center opacity-45"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/70 via-slate-950/55 to-slate-950/85 backdrop-blur-[2px]" />
+      </div>
       
       {/* NOTIFICAÇÃO VISUAL NO TOPO AO MUDAR O STATUS DA LAVAGEM */}
       {notificacaoStatus && (
@@ -2587,10 +2599,28 @@ export default function AppClientePWA({
         </div>
       )}
 
-      <div className="w-full max-w-md bg-slate-900 min-h-screen sm:min-h-[750px] sm:rounded-3xl shadow-2xl border border-slate-800 overflow-hidden flex flex-col justify-between relative">
-        
+      <div className="w-full max-w-md bg-slate-900 min-h-screen sm:min-h-[750px] sm:rounded-3xl shadow-2xl border border-slate-800/90 overflow-hidden flex flex-col justify-between relative z-10">
+        {/* Imagem de fundo do App do Cliente: mais concentrada no login/cadastro e transparente dentro do app */}
+        <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
+          <img
+            src="/assets/aistudio/An_ncio_Cinematogr_fico_de_Lava_Jato_d62172bc.png"
+            alt=""
+            aria-hidden="true"
+            className={`w-full h-full object-cover object-center transition-opacity duration-300 ${
+              isTelaAutenticacaoCliente ? 'opacity-35' : 'opacity-[0.15]'
+            }`}
+          />
+          <div
+            className={`absolute inset-0 ${
+              isTelaAutenticacaoCliente
+                ? 'bg-gradient-to-b from-slate-950/75 via-slate-900/65 to-slate-950/90'
+                : 'bg-gradient-to-b from-slate-950/80 via-slate-900/75 to-slate-950/88'
+            }`}
+          />
+        </div>
+
         {/* TOPBAR DINÂMICO */}
-        <header className="bg-slate-950 border-b border-slate-800/80 px-4 py-3 flex items-center justify-between sticky top-0 z-40">
+        <header className="bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80 px-4 py-3 flex items-center justify-between sticky top-0 z-40">
           <div className="flex items-center gap-2">
             <img
               src={unidadeAtual.logoUrl || "/logo.png"}
@@ -2665,7 +2695,7 @@ export default function AppClientePWA({
         </header>
 
         {/* CORPO PRINCIPAL DAS TELAS */}
-        <main className="flex-1 p-4 overflow-y-auto space-y-4">
+        <main className="flex-1 p-4 overflow-y-auto space-y-4 relative z-10">
 
           {/* ========================================== */}
           {/* TELA 1: CADASTRO DO CLIENTE */}
@@ -4125,7 +4155,7 @@ export default function AppClientePWA({
 
         {/* BOTTOM BAR DE NAVEGAÇÃO RÁPIDA (SE LOGADO) */}
         {usuarioLogado && telaAtiva !== 'login' && telaAtiva !== 'cadastro' && (
-          <nav className="bg-slate-950 border-t border-slate-800 px-6 py-2.5 flex items-center justify-around z-30">
+          <nav className="bg-slate-950/92 backdrop-blur-md border-t border-slate-800 px-6 py-2.5 flex items-center justify-around relative z-30">
             <button
               type="button"
               onClick={() => setTelaAtiva('home')}

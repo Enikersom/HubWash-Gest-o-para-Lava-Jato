@@ -2939,7 +2939,17 @@ export default function PainelLavaJato({
   }[corPrimaria];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans flex antialiased selection:bg-blue-500/30">
+    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans flex antialiased selection:bg-blue-500/30 relative overflow-x-hidden">
+      {/* Imagem de fundo sutil dentro do painel */}
+      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+        <img
+          src="/assets/aistudio/An_ncio_Cinematogr_fico_de_Lava_Jato_d62172bc.png"
+          alt=""
+          aria-hidden="true"
+          className="w-full h-full object-cover object-center opacity-[0.16]"
+        />
+        <div className="absolute inset-0 bg-gradient-to-br from-slate-950/75 via-slate-950/68 to-slate-900/82" />
+      </div>
       
       {/* TOAST DE NOTIFICAÇÃO */}
       {toast && (
@@ -3195,7 +3205,7 @@ export default function PainelLavaJato({
       )}
 
       {/* MENUBAR LATERAL RECOLHÍVEL (SIDEBAR) */}
-      <aside className={`bg-slate-900 border-r border-slate-800 flex flex-col justify-between transition-all duration-300 relative z-30 shrink-0 ${sidebarAberta ? 'w-64' : 'w-20'}`}>
+      <aside className={`bg-slate-900/88 backdrop-blur-md border-r border-slate-800/90 flex flex-col justify-between transition-all duration-300 relative z-30 shrink-0 ${sidebarAberta ? 'w-64' : 'w-20'}`}>
         <div>
           {/* Logo e Botão de Recolher */}
           <div className="p-4 border-b border-slate-800 flex items-center justify-between">
@@ -3307,7 +3317,7 @@ export default function PainelLavaJato({
       </aside>
 
       {/* ÁREA DO CONTEÚDO DA TELA DA DIREITA */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto relative z-10">
         
         {/* TOPBAR SUPERIOR COM BOTÃO VOLTAR AO LOGIN */}
         <header className="bg-slate-900/90 backdrop-blur border-b border-slate-800 px-4 sm:px-6 py-3.5 flex items-center justify-between sticky top-0 z-40">
@@ -5747,6 +5757,16 @@ export default function PainelLavaJato({
       {/* ========================================================================= */}
       {paginaPDVAberta && (
         <div className="fixed inset-0 z-50 bg-slate-950 flex flex-col overflow-hidden text-slate-100">
+          {/* Imagem de fundo sutil no PDV */}
+          <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
+            <img
+              src="/assets/aistudio/An_ncio_Cinematogr_fico_de_Lava_Jato_d62172bc.png"
+              alt=""
+              aria-hidden="true"
+              className="w-full h-full object-cover object-center opacity-[0.14]"
+            />
+            <div className="absolute inset-0 bg-slate-950/78" />
+          </div>
           {/* HEADER DO TERMINAL PDV */}
           <header className="bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 sm:px-6 py-3 flex items-center justify-between shrink-0 shadow-lg z-20">
             {/* LADO ESQUERDO: VOLTAR AO LAVA JATO & STATUS */}
@@ -5836,7 +5856,7 @@ export default function PainelLavaJato({
           </header>
 
           {/* CORPO DO TERMINAL PDV COM SCROLL INDEPENDENTE */}
-          <main className="flex-1 overflow-y-auto p-3 sm:p-6 bg-slate-950">
+          <main className="flex-1 overflow-y-auto p-3 sm:p-6 relative z-10">
             <div className="max-w-7xl mx-auto space-y-4">
               <ModuloPDV
                 produtos={produtos}

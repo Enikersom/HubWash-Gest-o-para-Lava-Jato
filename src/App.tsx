@@ -367,7 +367,7 @@ export default function App() {
     }
   }, []);
 
-  // TELA SPLASH SCREEN (ULTRARRÁPIDA E ELEGANTE - 0.4s apenas na raiz pura)
+  // TELA SPLASH SCREEN (ELEGANTE E RÁPIDA - 2s com toque para pular)
   if (mostrarSplash) {
     return (
       <SplashScreen 
@@ -377,7 +377,7 @@ export default function App() {
           } catch {}
           setMostrarSplash(false);
         }} 
-        duracaoSegundos={0.4} 
+        duracaoSegundos={2.0} 
       />
     );
   }

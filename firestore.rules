@@ -12,8 +12,8 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    function isValidDocId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 256;
     }
 
     function isOwner(userId) {
@@ -29,54 +29,63 @@ service cloud.firestore {
 
     // 👤 USUÁRIOS FIREBASE (Protegidos por UID autenticado)
     match /usuarios/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isMasterAdmin());
+      allow get: if isValidDocId(userId) && (isOwner(userId) || isMasterAdmin());
       allow list: if isMasterAdmin();
-      allow create, update, delete: if isValidId(userId) && isMasterAdmin();
+      allow create, update, delete: if isValidDocId(userId) && isMasterAdmin();
     }
 
     // 🏢 UNIDADES / LAVA-JATOS (Acesso controlado por OTP + Status do Plano no Terminal Admin)
     match /unidades/{unidadeId} {
-      allow read, write: if isValidId(unidadeId);
+      allow list: if true;
+      allow get, create, update, delete: if isValidDocId(unidadeId);
     }
 
     // 👤 CLIENTES (Login E-mail/Senha e Fidelidade no App Cliente PWA)
     match /clientes/{clienteId} {
-      allow read, write: if isValidId(clienteId);
+      allow list: if true;
+      allow get, create, update, delete: if isValidDocId(clienteId);
     }
 
     // 📅 AGENDAMENTOS E FILA DE LAVAGEM
     match /agendamentos/{agendamentoId} {
-      allow read, write: if isValidId(agendamentoId);
+      allow list: if true;
+      allow get, create, update, delete: if isValidDocId(agendamentoId);
     }
 
     // 🖼️ BANNERS PROMOCIONAIS
     match /banners/{bannerId} {
-      allow read, write: if isValidId(bannerId);
+      allow list: if true;
+      allow get, create, update, delete: if isValidDocId(bannerId);
     }
 
     // 🏷️ SERVIÇOS E PREÇOS
     match /servicos/{servicoId} {
-      allow read, write: if isValidId(servicoId);
+      allow list: if true;
+      allow get, create, update, delete: if isValidDocId(servicoId);
     }
 
     // 📋 VISTORIAS E CHECKLISTS
     match /checklists/{checklistId} {
-      allow read, write: if isValidId(checklistId);
+      allow list: if true;
+      allow get, create, update, delete: if isValidDocId(checklistId);
     }
 
     // 📦 PRODUTOS & ESTOQUE DO PDV
     match /produtos/{produtoId} {
-      allow read, write: if isValidId(produtoId);
+      allow list: if true;
+      allow get, create, update, delete: if isValidDocId(produtoId);
     }
 
     // 🛒 VENDAS DO PDV
     match /vendas/{vendaId} {
-      allow read, write: if isValidId(vendaId);
+      allow list: if true;
+      allow get, create, update, delete: if isValidDocId(vendaId);
     }
 
     // ⚙️ CONFIGURAÇÕES E SEGURANÇA (PIN Master do Terminal OTP)
     match /configuracoes/{configId} {
-      allow read, write: if isValidId(configId);
+      allow list: if true;
+      allow get, create, update, delete: if isValidDocId(configId);
     }
 
     // 🔔 DISPOSITIVOS FCM (Mantida acessível para registro de tokens Push Web/Mobile)

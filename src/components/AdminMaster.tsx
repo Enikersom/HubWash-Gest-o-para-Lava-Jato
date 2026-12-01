@@ -536,7 +536,17 @@ export default function AdminMaster({ usuarioAuth, onLogout, onIrParaLavaJato, o
     : 0;
 
   return (
-    <div className="min-h-screen bg-slate-900 text-slate-100 antialiased font-sans flex flex-col justify-between relative">
+    <div className="min-h-screen bg-slate-950 text-slate-100 antialiased font-sans flex flex-col justify-between relative overflow-x-hidden">
+      {/* Imagem de fundo sutil com transparência dentro do painel */}
+      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+        <img
+          src="/assets/aistudio/An_ncio_Cinematogr_fico_de_Lava_Jato_d62172bc.png"
+          alt=""
+          aria-hidden="true"
+          className="w-full h-full object-cover object-center opacity-[0.16]"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/75 via-slate-900/70 to-slate-950/88" />
+      </div>
       
       {/* TOAST DE NOTIFICAÇÃO */}
       {toast && (
@@ -768,7 +778,7 @@ export default function AdminMaster({ usuarioAuth, onLogout, onIrParaLavaJato, o
       )}
 
       {/* HEADER */}
-      <header className="bg-slate-800 border-b border-slate-700 shadow-lg sticky top-0 z-40">
+      <header className="bg-slate-900/85 backdrop-blur-md border-b border-slate-700/80 shadow-lg sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-4 py-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <img
@@ -837,7 +847,7 @@ export default function AdminMaster({ usuarioAuth, onLogout, onIrParaLavaJato, o
       </header>
 
       {/* CONTEÚDO */}
-      <main className="max-w-7xl mx-auto px-4 py-8 sm:px-6 lg:px-8 space-y-8 flex-1 w-full">
+      <main className="max-w-7xl mx-auto px-4 py-8 sm:px-6 lg:px-8 space-y-8 flex-1 w-full relative z-10">
         {/* CARDS DE RESUMO MASTER */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <div className="bg-slate-800/80 border border-slate-700 rounded-2xl p-4">
