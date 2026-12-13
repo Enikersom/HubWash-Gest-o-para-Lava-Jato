@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { AlertCircle, ArrowLeft } from 'lucide-react';
 import {
   auth,
@@ -292,16 +292,16 @@ export default function App() {
 
   const [erroApp, setErroApp] = useState<string | null>(null);
   const [mostrarSplash, setMostrarSplash] = useState<boolean>(() => {
-    // Acesso direto, via QR Code ou operador salvo abre imediatamente (0ms) sem splash
-    if (isRotaCadastro || isRotaLogin || unidadeSlug || isRotaPainelDireto || sessaoOperadorSalva || rotaSlug) {
+    // Somente links diretos de QR Code ou rotas dedicadas pulam a splash
+    if (isRotaCadastro || isRotaLogin || unidadeSlug || isRotaPainelDireto || rotaSlug) {
       return false;
     }
-    try {
-      return !sessionStorage.getItem('hubwash_splash_viewed');
-    } catch {
-      return false;
-    }
+    return true;
   });
+
+  const handleSplashFinish = useCallback(() => {
+    setMostrarSplash(false);
+  }, []);
 
   // Monitora se a unidade logada via OTP foi bloqueada em tempo real pelo Admin Geral
   useEffect(() => {
@@ -374,12 +374,7 @@ export default function App() {
   if (mostrarSplash) {
     return (
       <SplashScreen 
-        onFinish={() => {
-          try {
-            sessionStorage.setItem('hubwash_splash_viewed', '1');
-          } catch {}
-          setMostrarSplash(false);
-        }} 
+        onFinish={handleSplashFinish} 
         duracaoSegundos={5.0} 
       />
     );

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ArrowRight } from 'lucide-react';
 
 interface SplashScreenProps {
@@ -12,22 +12,44 @@ export default function SplashScreen({ onFinish, duracaoSegundos = 5.0 }: Splash
   const [segundosRestantes, setSegundosRestantes] = useState(duracaoSegundos);
   const [logoErro, setLogoErro] = useState(false);
 
+  const onFinishRef = useRef(onFinish);
+  onFinishRef.current = onFinish;
+
+  const finishedRef = useRef(false);
+  const startTimeRef = useRef<number>(Date.now());
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const concluirSplash = () => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    onFinishRef.current();
+  };
+
   useEffect(() => {
     const totalMs = duracaoSegundos * 1000;
 
-    const timerContagem = setInterval(() => {
-      setSegundosRestantes((prev) => Math.max(0, Number((prev - 0.1).toFixed(1))));
-    }, 100);
+    if (videoRef.current) {
+      videoRef.current.play().catch(() => {});
+    }
 
-    const timerFinal = setTimeout(() => {
-      onFinish();
-    }, totalMs);
+    const atualizarContagem = () => {
+      const decorridoMs = Date.now() - startTimeRef.current;
+      const restanteSeg = Math.max(0, Number(((totalMs - decorridoMs) / 1000).toFixed(1)));
+      setSegundosRestantes(restanteSeg);
+      if (decorridoMs >= totalMs) {
+        concluirSplash();
+      }
+    };
+
+    const timerContagem = setInterval(atualizarContagem, 100);
+    const tempoRestanteInicial = Math.max(0, totalMs - (Date.now() - startTimeRef.current));
+    const timerFinal = setTimeout(concluirSplash, tempoRestanteInicial);
 
     return () => {
       clearInterval(timerContagem);
       clearTimeout(timerFinal);
     };
-  }, [duracaoSegundos, onFinish]);
+  }, [duracaoSegundos]);
 
   const statusMensagem =
     segundosRestantes > duracaoSegundos * 0.65
@@ -39,8 +61,8 @@ export default function SplashScreen({ onFinish, duracaoSegundos = 5.0 }: Splash
   return (
     <div
       id="splash-screen"
-      onClick={onFinish}
-      className="fixed inset-0 z-50 bg-black flex flex-col items-center justify-between p-6 select-none font-sans text-white h-[100dvh] overflow-hidden cursor-pointer transition-opacity duration-700"
+      onClick={concluirSplash}
+      className="fixed inset-0 z-50 bg-black flex flex-col items-center justify-between p-6 select-none font-sans text-white h-[100dvh] overflow-hidden cursor-pointer"
       title="Toque em qualquer lugar para entrar imediatamente"
     >
       {/* Botão de atalho discreto no topo */}
@@ -49,7 +71,7 @@ export default function SplashScreen({ onFinish, duracaoSegundos = 5.0 }: Splash
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            onFinish();
+            concluirSplash();
           }}
           className="min-h-[40px] text-xs font-semibold text-zinc-300 hover:text-white px-4 py-2 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0"
           title="Pular Splash Screen"
@@ -87,9 +109,9 @@ export default function SplashScreen({ onFinish, duracaoSegundos = 5.0 }: Splash
             >
               <div className="w-[10.5rem] h-24 shrink-0">
                 <video
+                  ref={videoRef}
                   src={VIDEO_MUSTANG_SPLASH}
                   autoPlay
-                  loop
                   muted
                   playsInline
                   preload="auto"
