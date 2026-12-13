@@ -1,38 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 
 interface SplashScreenProps {
   onFinish: () => void;
   duracaoSegundos?: number;
 }
 
-const IMAGEM_FUNDO_LAVA_JATO = '/assets/aistudio/An_ncio_Cinematogr_fico_de_Lava_Jato_d62172bc.png';
+const VIDEO_MUSTANG_SPLASH = '/assets/aistudio/mustang_straight_smoke_5s_Preview_Zawa_c57e3d93.mp4';
 
-export default function SplashScreen({ onFinish, duracaoSegundos = 2.0 }: SplashScreenProps) {
+export default function SplashScreen({ onFinish, duracaoSegundos = 5.0 }: SplashScreenProps) {
   const [segundosRestantes, setSegundosRestantes] = useState(duracaoSegundos);
-  const [progresso, setProgresso] = useState(0);
+  const [logoErro, setLogoErro] = useState(false);
 
   useEffect(() => {
     const totalMs = duracaoSegundos * 1000;
-    const intervaloMs = 30;
-    const incremento = (intervaloMs / totalMs) * 100;
-
-    const timerProgresso = setInterval(() => {
-      setProgresso((prev) => {
-        const prox = prev + incremento;
-        if (prox >= 100) {
-          clearInterval(timerProgresso);
-          return 100;
-        }
-        return prox;
-      });
-    }, intervaloMs);
 
     const timerContagem = setInterval(() => {
-      setSegundosRestantes((prev) => {
-        const proximo = Math.max(0, Number((prev - 0.1).toFixed(1)));
-        return proximo;
-      });
+      setSegundosRestantes((prev) => Math.max(0, Number((prev - 0.1).toFixed(1))));
     }, 100);
 
     const timerFinal = setTimeout(() => {
@@ -40,87 +24,103 @@ export default function SplashScreen({ onFinish, duracaoSegundos = 2.0 }: Splash
     }, totalMs);
 
     return () => {
-      clearInterval(timerProgresso);
       clearInterval(timerContagem);
       clearTimeout(timerFinal);
     };
   }, [duracaoSegundos, onFinish]);
 
+  const statusMensagem =
+    segundosRestantes > duracaoSegundos * 0.65
+      ? 'Aquecendo os motores...'
+      : segundosRestantes > duracaoSegundos * 0.28
+      ? 'Carregando unidades e agenda...'
+      : 'Pronto para acelerar!';
+
   return (
     <div
+      id="splash-screen"
       onClick={onFinish}
-      className="fixed inset-0 z-50 bg-slate-950 flex flex-col items-center justify-between p-6 select-none font-sans text-white h-[100dvh] overflow-hidden cursor-pointer"
+      className="fixed inset-0 z-50 bg-black flex flex-col items-center justify-between p-6 select-none font-sans text-white h-[100dvh] overflow-hidden cursor-pointer transition-opacity duration-700"
       title="Toque em qualquer lugar para entrar imediatamente"
     >
-      {/* Imagem de fundo concentrada para a Tela Splash */}
-      <div className="absolute inset-0 pointer-events-none z-0">
-        <img
-          src={IMAGEM_FUNDO_LAVA_JATO}
-          alt=""
-          aria-hidden="true"
-          className="w-full h-full object-cover object-center opacity-75 scale-[1.02]"
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/75 via-slate-950/35 to-slate-950/90" />
-      </div>
-
-      {/* Botão sutil de pular no canto superior */}
-      <div className="w-full max-w-sm flex justify-end pt-2 relative z-10">
+      {/* Botão de atalho discreto no topo */}
+      <div className="w-full max-w-sm flex justify-end pt-1 relative z-10">
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             onFinish();
           }}
-          className="text-[11px] font-semibold text-slate-100 hover:text-white px-3.5 py-1.5 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-white/15 transition cursor-pointer flex items-center gap-1.5 backdrop-blur-md shadow-lg"
+          className="min-h-[40px] text-xs font-semibold text-zinc-300 hover:text-white px-4 py-2 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0"
           title="Pular Splash Screen"
         >
           <span>Entrar Agora</span>
-          <ArrowRight size={12} />
+          <ArrowRight size={14} />
         </button>
       </div>
 
-      {/* Conteúdo Central Responsivo - Logo Oficial */}
-      <div className="w-full max-w-sm flex flex-col items-center justify-center my-auto text-center px-4 space-y-4 relative z-10">
-        <div className="relative w-full max-w-[300px] aspect-[3/2] flex items-center justify-center">
-          <div className="absolute inset-2 bg-blue-500/30 rounded-full blur-3xl animate-pulse" />
-          <div className="absolute inset-6 bg-cyan-400/20 rounded-full blur-2xl" />
-
+      {/* Conteúdo Central: Logotipo Oficial + Barra de 5s com Mustang GT500 */}
+      <div className="text-center max-w-sm w-full space-y-6 my-auto relative z-10">
+        {!logoErro ? (
           <img
             src="/logo.png"
-            alt="HubWash - Gestão para Lava-Jato"
-            className="w-full h-full object-contain relative z-10 drop-shadow-[0_18px_36px_rgba(0,0,0,0.95)] select-none"
+            alt="HubWash - Gestão inteligente para Lava-Jato."
+            onError={() => setLogoErro(true)}
+            className="w-64 sm:w-72 md:w-80 mx-auto object-contain select-none drop-shadow-[0_12px_32px_rgba(0,0,0,0.9)]"
           />
-        </div>
+        ) : (
+          <div id="splash-fallback" className="py-4">
+            <h1 className="text-4xl font-extrabold text-white tracking-wider">HUBWASH</h1>
+            <p className="text-sm font-semibold text-amber-400 mt-1">
+              Gestão de lava-jatos, pátio e fidelidade.
+            </p>
+          </div>
+        )}
 
-        <div className="pt-1">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-slate-950/75 border border-cyan-400/35 text-cyan-200 text-xs font-semibold backdrop-blur-md shadow-lg">
-            <Sparkles size={13} className="text-cyan-400" />
-            <span>Sistema Operacional de Lava-Jato</span>
+        {/* Barra de Carregamento de 5 Segundos com o Mustang + Fumaça */}
+        <div className="space-y-2.5 pt-24 relative">
+          {/* Vídeo do Mustang GT500 acelerando sobre a barra (Fundo Preto Mesclado) */}
+          <div className="absolute top-0 left-0 right-0 h-24 pointer-events-none overflow-hidden">
+            <div
+              className="w-full h-full flex justify-end items-end animate-mustang-track"
+              style={{ animationDuration: `${duracaoSegundos}s` }}
+            >
+              <div className="w-[10.5rem] h-24 shrink-0">
+                <video
+                  src={VIDEO_MUSTANG_SPLASH}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  preload="auto"
+                  className="w-full h-full object-contain object-bottom mix-blend-screen"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Trilha da Barra */}
+          <div className="w-full bg-zinc-900 h-2.5 rounded-full overflow-hidden border border-zinc-800 p-0.5 shadow-inner">
+            <div
+              className="bg-gradient-to-r from-red-600 via-amber-400 to-cyan-400 h-full w-full rounded-full animate-splash-bar shadow-[0_0_12px_rgba(245,158,11,0.45)]"
+              style={{ animationDuration: `${duracaoSegundos}s` }}
+            />
+          </div>
+
+          {/* Textos de Status */}
+          <div className="flex justify-between items-center text-xs text-zinc-400 font-medium tracking-wide px-0.5">
+            <span id="splash-status-text">{statusMensagem}</span>
+            <span className="text-amber-400 font-bold font-mono tabular-nums">
+              {segundosRestantes.toFixed(1)}s
+            </span>
           </div>
         </div>
       </div>
 
-      {/* Rodapé com Barra de Progresso */}
-      <div className="w-full max-w-sm space-y-3 pb-6 relative z-10">
-        <div className="flex items-center justify-between text-[11px] text-slate-200 font-medium px-1 drop-shadow">
-          <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-            <span>Iniciando aplicativo...</span>
-          </span>
-          <span className="font-mono text-cyan-300 font-bold">{segundosRestantes.toFixed(1)}s</span>
-        </div>
-
-        <div className="w-full bg-slate-900/85 rounded-full h-2 overflow-hidden border border-white/15 p-0.5 backdrop-blur-sm">
-          <div
-            className="bg-gradient-to-r from-blue-500 via-cyan-400 to-emerald-400 h-full rounded-full transition-all duration-75 ease-linear shadow-sm shadow-cyan-400/50"
-            style={{ width: `${Math.min(progresso, 100)}%` }}
-          />
-        </div>
-
-        <p className="text-[10px] text-slate-300/80 text-center tracking-wide drop-shadow">
-          PWA Multi-Dispositivo &bull; Celular & Notebook
-        </p>
-      </div>
+      {/* Rodapé discreto */}
+      <p className="text-[11px] text-zinc-500 tracking-wide pb-2 relative z-10">
+        Toque na tela para pular
+      </p>
     </div>
   );
 }

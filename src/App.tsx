@@ -370,7 +370,7 @@ export default function App() {
     }
   }, []);
 
-  // TELA SPLASH SCREEN (ELEGANTE E RÁPIDA - 2s com toque para pular)
+  // TELA SPLASH SCREEN (5 SEGUNDOS COM VÍDEO DO MUSTANG E TOQUE PARA PULAR)
   if (mostrarSplash) {
     return (
       <SplashScreen 
@@ -380,7 +380,7 @@ export default function App() {
           } catch {}
           setMostrarSplash(false);
         }} 
-        duracaoSegundos={2.0} 
+        duracaoSegundos={5.0} 
       />
     );
   }

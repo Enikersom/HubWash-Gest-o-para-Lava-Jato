@@ -223,3 +223,38 @@
   color: #94a3b8;
   line-height: 1.6;
 }
+
+@keyframes splash-bar {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes mustang-track {
+  0% {
+    transform: translateX(calc(-100% + 10.5rem));
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+
+.animate-splash-bar {
+  transform-origin: left center;
+  animation: splash-bar 5s linear forwards;
+}
+
+.animate-mustang-track {
+  animation: mustang-track 5s linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-splash-bar,
+  .animate-mustang-track {
+    animation-duration: 0.01ms;
+  }
+}
+
