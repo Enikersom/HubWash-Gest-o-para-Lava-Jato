@@ -15,19 +15,16 @@ import {
   Eye, 
   EyeOff, 
   QrCode, 
-  ExternalLink, 
   DollarSign, 
   AlertTriangle, 
   Clock, 
-  Copy, 
-  Check, 
   ArrowLeft, 
   Download, 
   X, 
-  UserPlus,
   Crown,
   Sparkles,
-  Infinity
+  Pencil,
+  Save
 } from 'lucide-react';
 import { LavaJato, UsuarioSistema } from '../types';
 import { URL_BASE_NETLIFY } from '../constants';
@@ -54,7 +51,7 @@ interface AdminMasterProps {
   onIrParaCliente?: (nome?: string, tela?: 'cadastro' | 'login' | 'home') => void;
 }
 
-export default function AdminMaster({ usuarioAuth, onLogout, onIrParaLavaJato, onIrParaCliente }: AdminMasterProps) {
+export default function AdminMaster({ onLogout }: AdminMasterProps) {
   const [lavaJatos, setLavaJatos] = useState<LavaJato[]>(() => {
     const saved = localStorage.getItem('hubwash_lava_jatos');
     if (saved) {
@@ -82,10 +79,21 @@ export default function AdminMaster({ usuarioAuth, onLogout, onIrParaLavaJato, o
   const [filtroBusca, setFiltroBusca] = useState('');
   const [filtroStatus, setFiltroStatus] = useState<'todos' | 'teste' | 'ativo' | 'vitalicio' | 'bloqueado'>('todos');
   const [mostrarSenha, setMostrarSenha] = useState<{ [key: string]: boolean }>({});
-  const [copiadoId, setCopiadoId] = useState<string | null>(null);
-  const [copiadoLinkModal, setCopiadoLinkModal] = useState(false);
   const [itemParaExcluir, setItemParaExcluir] = useState<LavaJato | null>(null);
-  const [modalLimparBanco, setModalLimparBanco] = useState(false);
+  const [itemParaEditar, setItemParaEditar] = useState<LavaJato | null>(null);
+  const [editNomeFantasia, setEditNomeFantasia] = useState('');
+  const [editNomeProprietario, setEditNomeProprietario] = useState('');
+  const [editRazaoSocial, setEditRazaoSocial] = useState('');
+  const [editCnpj, setEditCnpj] = useState('');
+  const [editCep, setEditCep] = useState('');
+  const [editEndereco, setEditEndereco] = useState('');
+  const [editContato, setEditContato] = useState('');
+  const [editSenhaProvisoria, setEditSenhaProvisoria] = useState('');
+  const [editModalidadePlano, setEditModalidadePlano] = useState<'mensal' | 'vitalicio'>('mensal');
+  const [editValorPlano, setEditValorPlano] = useState('149.90');
+  const [editStatusPlano, setEditStatusPlano] = useState<'teste' | 'ativo' | 'vitalicio' | 'bloqueado'>('ativo');
+  const [editDataExpiracao, setEditDataExpiracao] = useState('');
+  const [salvandoEdicao, setSalvandoEdicao] = useState(false);
   const [toast, setToast] = useState<{ mensagem: string; tipo: 'sucesso' | 'erro' | 'info' } | null>(null);
 
   // ESTADO DE SENHA MASTER DO SUPER ADMIN
@@ -481,23 +489,112 @@ export default function AdminMaster({ usuarioAuth, onLogout, onIrParaLavaJato, o
     setMostrarSenha(prev => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const copiarLinkAcesso = (slug: string) => {
-    const urlOrigem = typeof window !== 'undefined' && window.location.origin && !window.location.origin.includes('localhost') && !window.location.origin.includes('127.0.0.1') 
-      ? window.location.origin 
-      : URL_BASE_NETLIFY;
-    const url = `${urlOrigem}/?unidade=${slug}&rota=cadastro`;
-    navigator.clipboard.writeText(url);
-    setCopiadoId(slug);
-    mostrarToast('Link do App Cliente copiado com sucesso!', 'sucesso');
-    setTimeout(() => setCopiadoId(null), 2000);
+  const abrirModalEdicao = (lj: LavaJato) => {
+    setItemParaEditar(lj);
+    setEditNomeFantasia(lj.nomeFantasia || '');
+    setEditNomeProprietario(lj.nomeProprietario || '');
+    setEditRazaoSocial(lj.razaoSocial || '');
+    setEditCnpj(lj.cnpj || '');
+
+    const endRaw = lj.endereco || '';
+    const matchCep = endRaw.match(/^CEP:\s*([0-9-]+)\s*-\s*(.*)$/i);
+    if (matchCep) {
+      setEditCep(matchCep[1] || '');
+      setEditEndereco(matchCep[2] || '');
+    } else {
+      setEditCep('');
+      setEditEndereco(endRaw === 'Não informado' ? '' : endRaw);
+    }
+
+    setEditContato(lj.contato === 'Não informado' ? '' : (lj.contato || ''));
+    setEditSenhaProvisoria(lj.senhaProvisoria || '');
+    const isVit = lj.statusPlano === 'vitalicio' || lj.tipoPlano === 'vitalicio';
+    setEditModalidadePlano(isVit ? 'vitalicio' : 'mensal');
+    setEditValorPlano(String(Number(lj.valorPlano ?? (isVit ? 2490 : 149.9)).toFixed(2)));
+    setEditStatusPlano(lj.statusPlano || 'ativo');
+    setEditDataExpiracao(lj.dataExpiracao || '');
   };
 
-  const copiarLinkModal = () => {
-    if (qrCodeModal.link) {
-      navigator.clipboard.writeText(qrCodeModal.link);
-      setCopiadoLinkModal(true);
-      mostrarToast('Link copiado para a área de transferência!', 'sucesso');
-      setTimeout(() => setCopiadoLinkModal(false), 2000);
+  const handleSalvarEdicao = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!itemParaEditar || salvandoEdicao) return;
+
+    const codigoOtpLimpo = editSenhaProvisoria.trim();
+    if (!editNomeFantasia.trim() || !editNomeProprietario.trim() || !editCnpj.trim() || !codigoOtpLimpo) {
+      mostrarToast('Por favor, preencha os campos obrigatórios (*).', 'erro');
+      return;
+    }
+
+    if (codigoOtpLimpo.length !== 6) {
+      mostrarToast('O código OTP da unidade deve ter exatamente 6 caracteres (letras ou números).', 'erro');
+      return;
+    }
+
+    const colideOtp =
+      codigoOtpLimpo === senhaMasterAtual ||
+      lavaJatos.some(lj => lj.id !== itemParaEditar.id && String(lj.senhaProvisoria || '').trim() === codigoOtpLimpo);
+
+    if (colideOtp) {
+      mostrarToast('Este código OTP já está em uso por outra unidade ou pelo Master. Escolha outro código.', 'erro');
+      return;
+    }
+
+    setSalvandoEdicao(true);
+    try {
+      const enderecoFormatado = editCep.trim()
+        ? `CEP: ${editCep.trim()} - ${editEndereco.trim()}`
+        : editEndereco.trim();
+
+      const isVitalicio = editModalidadePlano === 'vitalicio' || editStatusPlano === 'vitalicio';
+      const statusFinal: LavaJato['statusPlano'] =
+        editStatusPlano === 'bloqueado'
+          ? 'bloqueado'
+          : isVitalicio
+          ? 'vitalicio'
+          : editStatusPlano;
+
+      const expiracaoFinal = isVitalicio
+        ? 'Vitalício (Sem expiração)'
+        : (editDataExpiracao.trim() && editDataExpiracao !== 'Vitalício (Sem expiração)'
+            ? editDataExpiracao.trim()
+            : itemParaEditar.dataExpiracao);
+
+      const unidadeAtualizada: LavaJato = {
+        ...itemParaEditar,
+        nomeFantasia: editNomeFantasia.trim(),
+        nomeProprietario: editNomeProprietario.trim(),
+        razaoSocial: editRazaoSocial.trim() || editNomeFantasia.trim(),
+        cnpj: editCnpj.trim(),
+        endereco: enderecoFormatado || 'Não informado',
+        contato: editContato.trim() || 'Não informado',
+        senhaProvisoria: codigoOtpLimpo,
+        valorPlano: parseFloat(editValorPlano) || 0,
+        statusPlano: statusFinal,
+        tipoPlano: isVitalicio ? 'vitalicio' : 'mensal',
+        dataExpiracao: expiracaoFinal
+      };
+
+      const atualizados = lavaJatos.map(lj => (lj.id === itemParaEditar.id ? unidadeAtualizada : lj));
+      salvarLavaJatosLocal(atualizados);
+
+      try {
+        await salvarUnidadeServidor(unidadeAtualizada);
+      } catch (err) {
+        console.warn('Erro ao atualizar unidade no servidor:', err);
+      }
+
+      try {
+        if (db) {
+          await setDoc(doc(db, 'unidades', itemParaEditar.id), sanitizarParaFirestore(unidadeAtualizada), { merge: true });
+        }
+      } catch (err) {
+        console.warn('Erro ao atualizar unidade no Firestore:', err);
+      }
+
+      mostrarToast(`Lava-jato "${unidadeAtualizada.nomeFantasia}" atualizado com sucesso!`, 'sucesso');
+      setItemParaEditar(null);
+    } finally {
+      setSalvandoEdicao(false);
     }
   };
 
@@ -600,48 +697,244 @@ export default function AdminMaster({ usuarioAuth, onLogout, onIrParaLavaJato, o
               />
             </div>
 
-            {/* LINK DO CLIENTE E BOTÕES */}
-            <div className="space-y-2.5">
-              <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-800 text-[11px] font-mono text-cyan-300 break-all select-all text-left">
-                {qrCodeModal.link}
+            {/* BOTÃO DE DOWNLOAD DO QR CODE */}
+            <div className="pt-1">
+              <a
+                href={`https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=${encodeURIComponent(qrCodeModal.link)}&margin=10`}
+                target="_blank"
+                rel="noreferrer"
+                download={`qrcode-${qrCodeModal.nome}.png`}
+                className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl transition cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30"
+              >
+                <Download size={14} />
+                <span>Baixar QR Code</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE EDIÇÃO DE LAVA-JATO */}
+      {itemParaEditar && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 my-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
+                  <Pencil size={18} />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">Editar Lava-Jato</h3>
+                  <p className="text-[11px] text-slate-400 font-mono">Unidade: ?unidade={itemParaEditar.id}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setItemParaEditar(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+                title="Fechar edição"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSalvarEdicao} className="space-y-3 text-xs font-semibold">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-300 mb-1">Nome Fantasia *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editNomeFantasia}
+                    onChange={(e) => setEditNomeFantasia(e.target.value)}
+                    placeholder="Ex: Pit Stop Lava Jato"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">Nome do Proprietário *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editNomeProprietario}
+                    onChange={(e) => setEditNomeProprietario(e.target.value)}
+                    placeholder="Ex: Carlos Silva"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
               </div>
 
-              {onIrParaCliente && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQrCodeModal({ visivel: false, link: '', nome: '' });
-                    onIrParaCliente(qrCodeModal.nome, 'cadastro');
-                  }}
-                  className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-600/30"
-                >
-                  <UserPlus size={14} />
-                  <span>Abrir Tela de Cadastro Desta Unidade</span>
-                </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-300 mb-1">Razão Social</label>
+                  <input
+                    type="text"
+                    value={editRazaoSocial}
+                    onChange={(e) => setEditRazaoSocial(e.target.value)}
+                    placeholder="Razão Social LTDA"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">CNPJ / CPF *</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={18}
+                    value={editCnpj}
+                    onChange={(e) => setEditCnpj(formatarCpfCnpj(e.target.value))}
+                    placeholder="00.000.000/0001-00"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="sm:col-span-1">
+                  <label className="block text-slate-300 mb-1">CEP</label>
+                  <input
+                    type="text"
+                    maxLength={9}
+                    value={editCep}
+                    onChange={async (e) => {
+                      const fmt = formatarCEP(e.target.value);
+                      setEditCep(fmt);
+                      const raw = e.target.value.replace(/\D/g, '');
+                      if (raw.length === 8) {
+                        try {
+                          const res = await fetch(`https://viacep.com.br/ws/${raw}/json/`);
+                          const data = await res.json();
+                          if (!data.erro) {
+                            const autoEnd = `${data.logradouro ? data.logradouro + ', ' : ''}${data.bairro ? data.bairro + ', ' : ''}${data.localidade || ''} - ${data.uf || ''}`;
+                            if (autoEnd) setEditEndereco(autoEnd);
+                          }
+                        } catch {}
+                      }
+                    }}
+                    placeholder="00000-000"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-300 mb-1">Endereço Completo</label>
+                  <input
+                    type="text"
+                    value={editEndereco}
+                    onChange={(e) => setEditEndereco(e.target.value)}
+                    placeholder="Av. Central, 1500 - Centro"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-300 mb-1">Contato / WhatsApp</label>
+                  <input
+                    type="tel"
+                    maxLength={15}
+                    value={editContato}
+                    onChange={(e) => setEditContato(formatarCelular(e.target.value))}
+                    placeholder="(11) 99999-8888"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">Código OTP (6 caracteres) *</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={6}
+                    value={editSenhaProvisoria}
+                    onChange={(e) => setEditSenhaProvisoria(e.target.value)}
+                    placeholder="6 caracteres"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-slate-300 mb-1">Modalidade</label>
+                  <select
+                    value={editModalidadePlano}
+                    onChange={(e) => {
+                      const mod = e.target.value as 'mensal' | 'vitalicio';
+                      setEditModalidadePlano(mod);
+                      if (mod === 'vitalicio') {
+                        setEditStatusPlano('vitalicio');
+                        if (editValorPlano === '149.90') setEditValorPlano('2490.00');
+                      } else if (editStatusPlano === 'vitalicio') {
+                        setEditStatusPlano('ativo');
+                        if (editValorPlano === '2490.00') setEditValorPlano('149.90');
+                      }
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                  >
+                    <option value="mensal">Mensalidade</option>
+                    <option value="vitalicio">Vitalício</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">Status</label>
+                  <select
+                    value={editStatusPlano}
+                    onChange={(e) => {
+                      const st = e.target.value as 'teste' | 'ativo' | 'vitalicio' | 'bloqueado';
+                      setEditStatusPlano(st);
+                      if (st === 'vitalicio') setEditModalidadePlano('vitalicio');
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                  >
+                    <option value="teste">Em Teste</option>
+                    <option value="ativo">Ativo (Mensal)</option>
+                    <option value="vitalicio">Vitalício</option>
+                    <option value="bloqueado">Bloqueado</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">Valor (R$)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editValorPlano}
+                    onChange={(e) => setEditValorPlano(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              {editModalidadePlano !== 'vitalicio' && editStatusPlano !== 'vitalicio' && (
+                <div>
+                  <label className="block text-slate-300 mb-1">Data de Expiração</label>
+                  <input
+                    type="text"
+                    value={editDataExpiracao}
+                    onChange={(e) => setEditDataExpiracao(e.target.value)}
+                    placeholder="DD/MM/AAAA"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
               )}
 
-              <div className="flex gap-2">
+              <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-800">
                 <button
                   type="button"
-                  onClick={copiarLinkModal}
-                  className="flex-1 py-2.5 px-3 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shadow-lg shadow-blue-600/30"
+                  onClick={() => setItemParaEditar(null)}
+                  className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold rounded-xl border border-slate-700 transition cursor-pointer"
                 >
-                  {copiadoLinkModal ? <Check size={14} className="text-emerald-300" /> : <Copy size={14} />}
-                  <span>{copiadoLinkModal ? 'Link Copiado!' : 'Copiar Link'}</span>
+                  Cancelar
                 </button>
-
-                <a
-                  href={`https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=${encodeURIComponent(qrCodeModal.link)}&margin=10`}
-                  target="_blank"
-                  rel="noreferrer"
-                  download={`qrcode-${qrCodeModal.nome}.png`}
-                  className="py-2.5 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs font-semibold rounded-xl border border-slate-700 transition cursor-pointer flex items-center justify-center gap-1.5"
+                <button
+                  type="submit"
+                  disabled={salvandoEdicao}
+                  className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-lg shadow-blue-600/30 transition cursor-pointer flex items-center gap-1.5"
                 >
-                  <Download size={14} />
-                  <span>Baixar</span>
-                </a>
+                  <Save size={14} />
+                  <span>{salvandoEdicao ? 'Salvando...' : 'Salvar Alterações'}</span>
+                </button>
               </div>
-            </div>
+            </form>
           </div>
         </div>
       )}
@@ -1283,35 +1576,14 @@ export default function AdminMaster({ usuarioAuth, onLogout, onIrParaLavaJato, o
                           {/* AÇÕES */}
                           <td className="p-3.5 text-center">
                             <div className="flex items-center justify-center gap-1.5">
-                              {onIrParaCliente && (
-                                <button
-                                  type="button"
-                                  onClick={() => onIrParaCliente(lj.nomeFantasia, 'cadastro')}
-                                  className="p-1.5 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 hover:text-blue-300 border border-blue-500/20 transition cursor-pointer"
-                                  title="Abrir Tela de Cadastro de Cliente deste lava-jato"
-                                >
-                                  <UserPlus size={13} />
-                                </button>
-                              )}
-
-                              {onIrParaLavaJato && (
-                                <button
-                                  type="button"
-                                  onClick={() => onIrParaLavaJato(lj.nomeFantasia)}
-                                  className="p-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition cursor-pointer"
-                                  title="Acessar painel operacional deste lava-jato"
-                                >
-                                  <ExternalLink size={13} />
-                                </button>
-                              )}
-
                               <button
                                 type="button"
-                                onClick={() => copiarLinkAcesso(lj.id)}
-                                className="p-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-cyan-300 border border-slate-700 transition cursor-pointer"
-                                title="Copiar Link de Cadastro do Cliente"
+                                onClick={() => abrirModalEdicao(lj)}
+                                className="px-2.5 py-1.5 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-300 hover:text-white border border-blue-500/25 transition cursor-pointer inline-flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap shrink-0"
+                                title="Editar Lava-Jato"
                               >
-                                {copiadoId === lj.id ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                                <Pencil size={13} />
+                                <span>Editar</span>
                               </button>
 
                               <button
